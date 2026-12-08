@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "units": "meters",
+  "coordinateSystem": "right-handed",
+  "forward": "+Z",
+  "origin": "ground-center",
+  "normalEnemyLOD": {
+    "thresholdsMeters": [
+      15,
+      40,
+      100
+    ],
+    "targetTriangles": [
+      4000,
+      1500,
+      400
+    ]
+  },
+  "clips": [
+    "Idle",
+    "Walk",
+    "Run",
+    "Attack",
+    "Hit",
+    "Death"
+  ],
+  "enemies": [
+    {
+      "id": "grassland_beetle",
+      "name": "草原甲虫",
+      "status": "assets-not-yet-committed",
+      "lod": [
+        {
+          "level": 0,
+          "triangles": 3946,
+          "file": "assets/models/enemies/grassland_beetle/grassland_beetle_4000.glb"
+        },
+        {
+          "level": 1,
+          "triangles": 1435,
+          "file": "assets/models/enemies/grassland_beetle/grassland_beetle_1500.glb"
+        },
+        {
+          "level": 2,
+          "triangles": 388,
+          "file": "assets/models/enemies/grassland_beetle/grassland_beetle_400.glb"
+        }
+      ]
+    }
+  ]
+}
