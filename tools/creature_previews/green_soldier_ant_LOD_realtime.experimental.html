@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>緑野蟻 LOD リアルタイム比較</title>
+<style>
+:root{--bg:#0f1418;--panel:#182127;--soft:#24303a;--line:#3a4852;--text:#ecf1eb;--muted:#aeb8b0;--acc:#ccb87c}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+header{padding:14px 18px 8px} h1{margin:.2rem 0;font-size:26px} .muted{color:var(--muted)}
+#main{flex:1;display:grid;grid-template-columns:320px 1fr;min-height:0}
+#side{padding:14px;border-right:1px solid var(--line);background:#131a1f;overflow:auto}
+#viewWrap{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.canvasBox{position:relative;min-height:360px}.canvasBox canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:10px;background:linear-gradient(#1a2428,#0f1518)}
+.tag{display:inline-block;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--acc);font-size:12px}
+label{display:block;margin:10px 0 6px;color:var(--muted);font-size:12px} select,input[type=checkbox]{accent-color:#cab67f}
+select,button{width:100%;padding:10px 12px;background:var(--soft);border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit}
+button{cursor:pointer}.row{display:flex;gap:8px}.row>*{flex:1}
+small{color:var(--muted)} table{width:100%;border-collapse:collapse;margin-top:8px}th,td{padding:7px 4px;border-bottom:1px solid #2a353e;text-align:left}th{color:var(--muted);font-weight:600}
+.note{font-size:12px;color:var(--muted);margin-top:10px} .viewerTitle{position:absolute;top:8px;left:8px;background:#111a1fcc;border:1px solid #334149;border-radius:8px;padding:7px 9px;font-size:12px;color:#d8e1d9;backdrop-filter: blur(6px)}
+#status{white-space:pre-wrap;font-size:12px;color:var(--muted);margin-top:8px}
+@media(max-width:980px){#main{grid-template-columns:1fr}#side{border-right:none;border-bottom:1px solid var(--line)}#viewWrap{grid-template-columns:1fr}.canvasBox{min-height:300px}}
+</style>
+</head>
+<body>
+<header>
+<div class="tag">COLOSSUS HUNTER / ENEMY 02</div>
+<h1>緑野蟻 LOD リアルタイム3D比較プレビュー</h1>
+<div class="muted">左に高精細原本、右に選択したLODモデルをリアルタイム3D表示します。高精細版はGLB内蔵アニメーションを再生し、LOD側は比較用の軽量リアルタイムアニメーションを適用します。</div>
+</header>
+<div id="main">
+  <aside id="side">
+    <div class="panel">
+      <label>比較するLODモデル</label>
+      <select id="lodSelect">
+        <option value="4000">LOD0 / 約4,000 Tris</option>
+        <option value="1500">LOD1 / 約1,500 Tris</option>
+        <option value="400">LOD2 / 約400 Tris</option>
+      </select>
+      <label>アニメーション</label>
+      <select id="animSelect">
+        <option value="Idle">Idle</option>
+        <option value="Walk">Walk</option>
+        <option value="Run">Run</option>
+        <option value="Attack">Attack</option>
+        <option value="Hit">Hit</option>
+        <option value="Death">Death</option>
+      </select>
+      <label>再生速度 <span id="speedLabel">1.0x</span></label>
+      <input id="speed" type="range" min="0.25" max="2" step="0.05" value="1">
+      <div class="row" style="margin-top:10px">
+        <button id="playBtn">再生 / 停止</button>
+        <button id="resetBtn">姿勢リセット</button>
+      </div>
+      <div style="margin-top:10px"><label><input id="wire" type="checkbox"> ワイヤーフレーム表示</label></div>
+      <div><label><input id="autorotate" type="checkbox" checked> 自動回転</label></div>
+      <div class="note">操作: ドラッグで回転 / ホイールでズーム / 右ドラッグで平行移動</div>
+      <div id="status"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <strong>モデル統計</strong>
+      <table>
+        <thead><tr><th>項目</th><th>高精細</th><th id="selHead">LOD0</th></tr></thead>
+        <tbody id="statsBody"></tbody>
+      </table>
+    </div>
+  </aside>
+  <section id="viewWrap">
+    <div class="panel canvasBox"><div class="viewerTitle">高精細原本 / 195,680 Tris</div><canvas id="c1"></canvas></div>
+    <div class="panel canvasBox"><div class="viewerTitle" id="lodTitle">LOD0 / 3,999 Tris</div><canvas id="c2"></canvas></div>
+  </section>
+</div>
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+import {OrbitControls} from 'https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+import {GLTFLoader} from 'https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+
+const MODELS={
+  high:{path:'./green_soldier_ant_highpoly.glb', tris:195680, verts:109678, size:'12.42 MB', actualAnim:true, label:'高精細'},
+  4000:{path:'./ant_lod/green_soldier_ant_4000.glb', tris:3999, verts:1273, size:'0.04 MB', actualAnim:false, label:'LOD0'},
+  1500:{path:'./ant_lod/green_soldier_ant_1500.glb', tris:1500, verts:496, size:'0.02 MB', actualAnim:false, label:'LOD1'},
+  400:{path:'./ant_lod/green_soldier_ant_400.glb', tris:400, verts:155, size:'0.01 MB', actualAnim:false, label:'LOD2'}
+};
+const $=id=>document.getElementById(id);
+const statusEl=$('status');
+const statsBody=$('statsBody');
+const speedEl=$('speed');
+const speedLabel=$('speedLabel');
+const wireEl=$('wire');
+const autoEl=$('autorotate');
+let playing=true;
+let currentAnim='Idle';
+let currentLOD='4000';
+
+class Viewer{
+  constructor(canvas){
+    this.canvas=canvas;
+    this.renderer=new THREE.WebGLRenderer({canvas, antialias:true, alpha:false});
+    this.renderer.outputColorSpace=THREE.SRGBColorSpace;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    this.scene=new THREE.Scene();
+    this.scene.background=new THREE.Color(0x11181c);
+    this.scene.fog=new THREE.Fog(0x11181c, 8, 20);
+    this.camera=new THREE.PerspectiveCamera(38,1,0.01,100);
+    this.camera.position.set(2.5,1.6,2.8);
+    this.controls=new OrbitControls(this.camera, canvas);
+    this.controls.target.set(0,0.75,0);
+    this.controls.enableDamping=true;
+    this.controls.minDistance=1.2;
+    this.controls.maxDistance=8;
+    this.controls.update();
+    const hemi=new THREE.HemisphereLight(0xf2f7f2,0x2c2214,1.25); this.scene.add(hemi);
+    const dir=new THREE.DirectionalLight(0xfff2d4,1.6); dir.position.set(3,5,3); this.scene.add(dir);
+    const rim=new THREE.DirectionalLight(0xa7c6ff,0.45); rim.position.set(-4,2,-3); this.scene.add(rim);
+    const floor=new THREE.Mesh(new THREE.CircleGeometry(2.8,64), new THREE.MeshStandardMaterial({color:0x1d2426, roughness:0.95, metalness:0}));
+    floor.rotation.x=-Math.PI/2; floor.position.y=-0.001; this.scene.add(floor);
+    const ring=new THREE.Mesh(new THREE.RingGeometry(2.95,3.15,64), new THREE.MeshBasicMaterial({color:0x6a7f74, side:THREE.DoubleSide})); ring.rotation.x=-Math.PI/2; ring.position.y=0.001; this.scene.add(ring);
+    this.group=new THREE.Group(); this.scene.add(this.group);
+    this.clock=new THREE.Clock();
+    this.mixer=null; this.actions={}; this.activeAction=null; this.baseRotation=0;
+    this.resize();
+    window.addEventListener('resize', ()=>this.resize());
+  }
+  async load(path, useActualAnims){
+    if(this.model){ this.group.remove(this.model); this.disposeModel(this.model); }
+    this.model=null; this.mixer=null; this.actions={}; this.activeAction=null;
+    const loader=new GLTFLoader();
+    const gltf=await loader.loadAsync(path);
+    this.model=gltf.scene;
+    this.model.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; o.material=o.material.clone(); o.material.side=THREE.DoubleSide; }});
+    // center and scale
+    const box=new THREE.Box3().setFromObject(this.model);
+    const size=new THREE.Vector3(); const center=new THREE.Vector3(); box.getSize(size); box.getCenter(center);
+    const maxDim=Math.max(size.x,size.y,size.z) || 1;
+    const scale=1.45/maxDim; // unify visual size
+    this.model.position.sub(center); this.model.position.y -= box.min.y - center.y; // place on ground
+    this.model.scale.setScalar(scale);
+    this.model.rotation.y=Math.PI; // face camera slightly
+    this.group.add(this.model);
+    this.baseY=this.group.position.y;
+    this.useActualAnims=useActualAnims && gltf.animations && gltf.animations.length;
+    if(this.useActualAnims){
+      this.mixer=new THREE.AnimationMixer(this.model);
+      for(const clip of gltf.animations){ this.actions[clip.name]=this.mixer.clipAction(clip); }
+      // map names lazily by substring
+      this.setAnimation(currentAnim, true);
+    } else {
+      this.setAnimation(currentAnim, true);
+    }
+    this.setWireframe(wireEl.checked);
+  }
+  findAction(name){
+    if(this.actions[name]) return this.actions[name];
+    const lower=name.toLowerCase();
+    for(const [k,a] of Object.entries(this.actions)){ if(k.toLowerCase().includes(lower)) return a; }
+    const aliases={Idle:['idle','stand'],Walk:['walk'],Run:['run'],Attack:['attack','bite','atk'],Hit:['hit','hurt','damage'],Death:['death','die','dead']};
+    for(const token of aliases[name]||[]){ for(const [k,a] of Object.entries(this.actions)){ if(k.toLowerCase().includes(token)) return a; }}
+    return Object.values(this.actions)[0] || null;
+  }
+  setAnimation(name, force=false){
+    this.animName=name; this.animTime=0;
+    if(this.mixer){
+      const action=this.findAction(name);
+      if(action && (action!==this.activeAction || force)){
+        if(this.activeAction){ this.activeAction.fadeOut(0.15); }
+        this.activeAction=action; action.reset(); action.enabled=true; action.setEffectiveTimeScale(1); action.setEffectiveWeight(1);
+        if(name==='Attack' || name==='Hit' || name==='Death') action.setLoop(name==='Death'?THREE.LoopOnce:THREE.LoopRepeat, name==='Death'?1:Infinity);
+        else action.setLoop(THREE.LoopRepeat, Infinity);
+        action.clampWhenFinished = name==='Death';
+        action.fadeIn(0.15).play();
+      }
+    }
+  }
+  setWireframe(on){
+    if(!this.model) return;
+    this.model.traverse(o=>{ if(o.isMesh && o.material){ o.material.wireframe=on; }});
+  }
+  procedural(dt){
+    if(!this.model) return;
+    const s=parseFloat(speedEl.value);
+    this.animTime += dt*s;
+    const t=this.animTime;
+    const m=this.model;
+    m.position.set(0,0,0); m.rotation.set(0,Math.PI,0);
+    switch(this.animName){
+      case 'Idle':
+        m.position.y = Math.sin(t*2.2)*0.03;
+        m.rotation.y += Math.sin(t*1.4)*0.08;
+        m.rotation.z = Math.sin(t*2.8)*0.02;
+        break;
+      case 'Walk':
+        m.position.y = Math.abs(Math.sin(t*5))*0.05;
+        m.position.z = Math.sin(t*2.5)*0.12;
+        m.rotation.x = Math.sin(t*5)*0.04;
+        m.rotation.z = Math.sin(t*5+1.2)*0.03;
+        break;
+      case 'Run':
+        m.position.y = Math.abs(Math.sin(t*8))*0.07;
+        m.position.z = Math.sin(t*4)*0.18;
+        m.rotation.x = Math.sin(t*8)*0.08;
+        m.rotation.z = Math.sin(t*8+1.2)*0.05;
+        break;
+      case 'Attack':
+        { const k=(Math.sin(t*7-Math.PI/2)+1)/2; m.position.z = -0.35*k; m.rotation.x = -0.12*k; m.position.y = 0.02*Math.sin(t*14); }
+        break;
+      case 'Hit':
+        { const k=Math.exp(-t*3.2)*Math.sin(t*18); m.position.z = 0.13*k; m.rotation.z = 0.12*k; }
+        break;
+      case 'Death':
+        { const k=Math.min(1,t*0.7); m.rotation.z = -1.18*k; m.position.y = -0.2*k; m.position.x = 0.18*k; }
+        break;
+    }
+  }
+  update(){
+    const dt=Math.min(0.05,this.clock.getDelta());
+    if(playing){
+      if(this.mixer){ this.mixer.update(dt*parseFloat(speedEl.value)); }
+      else this.procedural(dt);
+      if(autoEl.checked && this.model){ this.group.rotation.y += dt*0.45; }
+    }
+    this.controls.update();
+    this.renderer.render(this.scene,this.camera);
+  }
+  resize(){
+    const r=this.canvas.getBoundingClientRect();
+    this.camera.aspect=r.width/r.height; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(r.width,r.height,false);
+  }
+  resetView(){
+    this.controls.target.set(0,0.75,0); this.camera.position.set(2.5,1.6,2.8); this.controls.update();
+    this.group.rotation.y=0;
+    this.animTime=0;
+    if(this.activeAction){ this.activeAction.reset().play(); }
+  }
+  disposeModel(root){
+    root.traverse(o=>{ if(o.isMesh){ o.geometry?.dispose(); if(Array.isArray(o.material)) o.material.forEach(m=>m.dispose()); else o.material?.dispose(); }});
+  }
+}
+
+const left=new Viewer($('c1'));
+const right=new Viewer($('c2'));
+right.camera.position.set(2.35,1.5,2.7); right.controls.target.set(0,0.72,0); right.controls.update();
+
+function refreshStats(){
+  const a=MODELS.high, b=MODELS[currentLOD];
+  $('lodTitle').textContent=`${b.label} / ${b.tris.toLocaleString()} Tris`;
+  $('selHead').textContent=b.label;
+  const red=((1-b.tris/a.tris)*100).toFixed(1)+'%';
+  statsBody.innerHTML=`<tr><th>Tri数</th><td>${a.tris.toLocaleString()}</td><td>${b.tris.toLocaleString()}</td></tr>
+  <tr><th>頂点数</th><td>${a.verts.toLocaleString()}</td><td>${b.verts.toLocaleString()}</td></tr>
+  <tr><th>GLBサイズ</th><td>${a.size}</td><td>${b.size}</td></tr>
+  <tr><th>削減率</th><td>—</td><td>${red}</td></tr>
+  <tr><th>アニメーション</th><td>GLB内蔵6種</td><td>${MODELS[currentLOD].actualAnim?'GLB内蔵':'軽量プレビュー用'} </td></tr>`;
+}
+function setStatus(msg){ statusEl.textContent=msg; }
+async function loadAll(){
+  setStatus('モデルを読み込み中...');
+  try{
+    await left.load(MODELS.high.path, true);
+    await right.load(MODELS[currentLOD].path, MODELS[currentLOD].actualAnim);
+    left.setAnimation(currentAnim,true); right.setAnimation(currentAnim,true);
+    refreshStats();
+    setStatus('読み込み完了
+左: 高精細 + GLBアニメーション
+右: LOD比較用リアルタイム3D表示');
+  }catch(err){
+    console.error(err); setStatus('読み込みに失敗しました。
+ローカルファイルの配置を確認してください。
+'+err);
+  }
+}
+$('lodSelect').addEventListener('change', async e=>{ currentLOD=e.target.value; await right.load(MODELS[currentLOD].path, MODELS[currentLOD].actualAnim); right.setAnimation(currentAnim,true); refreshStats(); });
+$('animSelect').addEventListener('change', e=>{ currentAnim=e.target.value; left.setAnimation(currentAnim,true); right.setAnimation(currentAnim,true); });
+speedEl.addEventListener('input', ()=> speedLabel.textContent=(+speedEl.value).toFixed(2)+'x');
+wireEl.addEventListener('change', ()=>{ left.setWireframe(wireEl.checked); right.setWireframe(wireEl.checked); });
+autoEl.addEventListener('change', ()=>{});
+$('playBtn').addEventListener('click', ()=>{ playing=!playing; $('playBtn').textContent=playing?'再生中 / クリックで停止':'停止中 / クリックで再生'; });
+$('resetBtn').addEventListener('click', ()=>{ left.resetView(); right.resetView(); left.setAnimation(currentAnim,true); right.setAnimation(currentAnim,true); });
+$('playBtn').textContent='再生中 / クリックで停止'; speedLabel.textContent='1.00x';
+function loop(){ requestAnimationFrame(loop); left.update(); right.update(); }
+await loadAll(); loop();
+</script>
+</body></html>

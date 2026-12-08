@@ -28,7 +28,7 @@
     {
       "id": "grassland_beetle",
       "name": "草原甲虫",
-      "status": "assets-not-yet-committed",
+      "status": "restore-required-not-integrated",
       "lod": [
         {
           "level": 0,
@@ -44,6 +44,53 @@
           "level": 2,
           "triangles": 388,
           "file": "assets/models/enemies/grassland_beetle/grassland_beetle_400.glb"
+        }
+      ],
+      "clips": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ],
+      "source": "transfer/grassland_beetle_variants"
+    },
+    {
+      "id": "green_soldier_ant",
+      "name": "緑野蟻",
+      "status": "master-recoverable-lod-static-prototypes-not-integrated",
+      "master": {
+        "triangles": 195680,
+        "nodes": 28,
+        "source": "transfer/green_soldier_ant_highpoly",
+        "clips": [
+          "Idle",
+          "Walk",
+          "Run",
+          "Attack",
+          "Hit",
+          "Death"
+        ]
+      },
+      "prototypeLOD": [
+        {
+          "level": 0,
+          "triangles": 3999,
+          "animated": false,
+          "location": "separate-handoff-archive"
+        },
+        {
+          "level": 1,
+          "triangles": 1500,
+          "animated": false,
+          "location": "separate-handoff-archive"
+        },
+        {
+          "level": 2,
+          "triangles": 400,
+          "animated": false,
+          "location": "separate-handoff-archive"
         }
       ]
     }
