@@ -1,11 +1,13 @@
 import { BabylonRenderer } from "./rendering/BabylonRenderer";
 import { installTone } from "./audio/tone";
+import { connectWorkspace } from "./workspace/bridge";
 import "@babylonjs/loaders/glTF";
 
 async function boot(): Promise<void> {
   installTone();
   Object.assign(window, { CH_CREATE_RENDERER: (options: ConstructorParameters<typeof BabylonRenderer>[0]) => new BabylonRenderer(options) });
-  await import("./legacy/runtime.js");
+  const runtime = await import("./legacy/runtime.js");
+  connectWorkspace(runtime.setWorkspaceActive, true);
 }
 void boot().catch(error => {
   console.error(error);

@@ -3,13 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="緑野蟻の原本と軽量モデルをブラウザで比較する開発用ビューアです。">
-<title>緑野蟻の3D比較 | COLOSSUS HUNTER</title>
+<meta name="description" content="敵モデルの原本と軽量モデルをブラウザで比較する開発用ビューアです。">
+<title>ユニット確認 | COLOSSUS HUNTER</title>
 <link rel="stylesheet" href="./src/preview/creature-preview.css">
 </head>
 <body>
 <main>
-<header><p class="eyebrow">COLOSSUS HUNTER · 敵モデル制作台帳 02</p><h1>緑野蟻の3D比較</h1><p>左と右の視点と動きがそろいます。ドラッグで回転、ホイールや「視点の距離」で拡大・縮小できます。</p></header>
+<div class="workspace">
+<aside aria-label="敵一覧">
+  <p class="eyebrow">敵一覧</p>
+  <button type="button" class="unit" id="unit-beetle" aria-pressed="false"><span>No.01</span>草原甲虫</button>
+  <button type="button" class="unit" id="unit-ant" aria-pressed="true"><span>No.02</span>緑野蟻</button>
+  <p class="hint">3Dモデル作成済みの敵を表示</p>
+</aside>
+<div class="comparison">
+<header><p class="eyebrow">ユニット確認</p><h1 id="unit-heading">緑野蟻</h1><p id="unit-details">左右の3Dモデルを比較</p></header>
 <section class="toolbar" aria-label="再生と視点">
 <label>動き<select id="clip"><option value="Idle">待機 / Idle</option><option value="Walk" selected>歩行 / Walk</option><option value="Run">走行 / Run</option><option value="Attack">攻撃 / Attack</option><option value="Hit">被弾 / Hit</option><option value="Death">倒れる / Death</option></select></label>
 <label>再生速度<select id="speed"><option value="0.25">0.25倍</option><option value="0.5">0.5倍</option><option value="1" selected>1倍</option><option value="1.5">1.5倍</option><option value="2">2倍</option></select></label>
@@ -23,7 +31,8 @@
 <section aria-label="左の比較モデル" class="pane"><div class="pane-head"><label>左<select id="variant-left"></select></label><output id="status-left" aria-live="polite">読み込み中…</output></div><canvas id="view-left" aria-label="左の3Dモデル"></canvas></section>
 <section aria-label="右の比較モデル" class="pane"><div class="pane-head"><label>右<select id="variant-right"></select></label><output id="status-right" aria-live="polite">読み込み中…</output></div><canvas id="view-right" aria-label="右の3Dモデル"></canvas></section>
 </div>
-<footer>開発用モデルです。全版に高精細原本と同じ28ノード・6モーションを使用。ゲーム本編にはまだ未組み込みです。</footer>
+<footer>左右の視点と再生位置が同期します。ドラッグで回転、ホイールや「視点の距離」で拡大・縮小。</footer>
+</div></div>
 </main>
 <script type="module" src="./src/preview/creature-preview.ts"></script>
 </body></html>

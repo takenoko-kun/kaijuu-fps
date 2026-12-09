@@ -15,7 +15,8 @@
     "android:add": "npm run build:android && cap add android",
     "android:sync": "npm run build:android && cap sync android",
     "android:open": "cap open android",
-    "build:creature-preview": "node tools/build_creature_preview.mjs"
+    "build:creature-preview": "node tools/build_creature_preview.mjs",
+    "build:workspace": "node tools/build_creature_preview.mjs --workspace"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.1",

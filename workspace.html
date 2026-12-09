@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>COLOSSUS HUNTER｜開発版</title>
+<link rel="stylesheet" href="./src/workspace/workspace.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><strong>COLOSSUS HUNTER</strong><span>開発版</span></div>
+  <div class="tabs" role="tablist" aria-label="開発画面">
+    <button type="button" id="tab-game" role="tab" aria-selected="true" aria-controls="panel-game">ゲーム</button>
+    <button type="button" id="tab-units" role="tab" aria-selected="false" aria-controls="panel-units" tabindex="-1">ユニット確認</button>
+  </div>
+  <small>プレイ中は Esc でタブを表示</small>
+</header>
+<main>
+  <section id="panel-game" role="tabpanel" aria-labelledby="tab-game"></section>
+  <section id="panel-units" role="tabpanel" aria-labelledby="tab-units" hidden></section>
+</main>
+<script type="module" src="./src/workspace/shell.ts"></script>
+</body>
+</html>

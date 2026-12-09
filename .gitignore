@@ -21,3 +21,5 @@ android/app/build/
 
 # Browser comparison output. It contains a high-detail production original.
 /dist-creature-preview/
+
+/dist-workspace/

@@ -1,4 +1,4 @@
-// Imported from v1.4; only the renderer selection hook is changed.
+// Imported from v1.4. Renderer and development workspace lifecycle are wired by the Babylon entry.
 
 'use strict';
 const $=id=>document.getElementById(id),C=$('view'),TAU=Math.PI*2,CH=128;let LIMIT=384;
@@ -516,9 +516,25 @@ document.addEventListener('pointerlockchange',()=>{if(state==='play'&&document.p
 const menuKeys={Tab:'stats',KeyK:'skills',KeyI:'gear',KeyM:'map',KeyJ:'quest',Escape:'settings'};document.addEventListener('keydown',e=>{if(state==='title')return;if(menuKeys[e.code]){e.preventDefault();if(e.repeat)return;if(state==='menu'){if(tab===menuKeys[e.code]||e.code==='Escape')resume();else openMenu(menuKeys[e.code])}else openMenu(menuKeys[e.code]);return}if(state!=='play')return;if(['Space','ControlLeft','ControlRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();keys[e.code]=true;if(e.repeat)return;if(e.code==='Space')jumpPending=true;else if(e.code==='KeyV')tryMount();else if(e.code==='KeyR')startReload();else if(e.code==='KeyB')beginRecall();else if(e.code==='KeyE')abilityHeal();else if(e.code==='KeyQ')abilityDash();else if(e.code==='KeyG')useTownItem('med');else if(e.code==='KeyC')useTownItem('stim');else if(e.code==='KeyL')useTownItem('repair');else if(/^Digit[0-9]$/.test(e.code))selectWeapon((+e.code.slice(-1)+9)%10)});document.addEventListener('keyup',e=>{keys[e.code]=false});window.addEventListener('blur',clearInput);window.addEventListener('resize',resize);window.addEventListener('pagehide',save);
 let jid=null,touchLook=null;const joy=$('joy');function joyMove(e){let b=joy.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,r=Math.hypot(x,y);if(r>42){x*=42/r;y*=42/r}joyX=x/42;joyY=-y/42;$('stick').style.transform=`translate(${x}px,${y}px)`}joy.onpointerdown=e=>{e.preventDefault();jid=e.pointerId;joy.setPointerCapture(jid);joyMove(e)};joy.onpointermove=e=>{if(jid===e.pointerId)joyMove(e)};joy.onpointerup=joy.onpointercancel=()=>{jid=null;joyX=joyY=0;$('stick').style.transform=''};for(let [id,down,up] of [['fireT',()=>fire=true,()=>fire=false],['aimT',()=>aim=!aim,()=>{}],['jumpT',()=>{jumpPending=true;keys.Space=true},()=>keys.Space=false],['vehicleT',tryMount,()=>{}],['reloadT',startReload,()=>{}]]){$(id).onpointerdown=e=>{e.preventDefault();$(id).setPointerCapture(e.pointerId);down()};$(id).onpointerup=$(id).onpointercancel=up}C.style.touchAction='none';C.addEventListener('pointerdown',e=>{if(state==='play'&&e.pointerType==='touch'){touchLook={id:e.pointerId,x:e.clientX,y:e.clientY};C.setPointerCapture(e.pointerId)}});C.addEventListener('pointermove',e=>{if(touchLook?.id===e.pointerId){mouseLook((e.clientX-touchLook.x)*1.7,(e.clientY-touchLook.y)*1.7,performance.now());touchLook.x=e.clientX;touchLook.y=e.clientY}});C.addEventListener('pointerup',()=>touchLook=null);C.addEventListener('pointercancel',()=>touchLook=null);
 // Fixed-step simulation, rendering and HUD throttling.
-resize();updateWorld(true);seedStart();titleInfo();hud();let last=performance.now(),acc=0,hudT=0,frames=0;function frame(t){let dt=clamp((t-last)/1000,.001,.1);last=t;fps=lerp(fps,1/dt,.035);if(state==='play'){acc=Math.min(.1,acc+dt);while(acc>=1/60){tick(1/60);acc-=1/60}updateWorld();hudT+=dt;if(hudT>.12){hud();hudT=0}}else acc=0;if(state==='play'||frames%3===0){let z=zoneAt(P.x,P.z),target=BIOME_ATMOS[z.i];ENV.sky=ENV.sky.map((v,i)=>lerp(v,target[i],Math.min(1,dt*1.9)));ENV.fog=lerp(ENV.fog,[.03,.16,.08,.12,.09,.12,.19,.22,.25,.19][z.i],Math.min(1,dt*2));ENV.light=ENV.light.map((v,i)=>lerp(v,z.i>=6?[.95,.81,.78][i]:z.i===1?[.85,.92,.85][i]:[1,1,1][i],Math.min(1,dt*2)));let cam=camera();renderDynamic(cam);renderer.render(cam);drawFX(cam)}frames++;requestAnimationFrame(frame)}requestAnimationFrame(frame);
+resize();updateWorld(true);seedStart();titleInfo();hud();let last=performance.now(),acc=0,hudT=0,frames=0,workspaceActive=true,raf;function frame(t){if(!workspaceActive)return;let dt=clamp((t-last)/1000,.001,.1);last=t;fps=lerp(fps,1/dt,.035);if(state==='play'){acc=Math.min(.1,acc+dt);while(acc>=1/60){tick(1/60);acc-=1/60}updateWorld();hudT+=dt;if(hudT>.12){hud();hudT=0}}else acc=0;if(state==='play'||frames%3===0){let z=zoneAt(P.x,P.z),target=BIOME_ATMOS[z.i];ENV.sky=ENV.sky.map((v,i)=>lerp(v,target[i],Math.min(1,dt*1.9)));ENV.fog=lerp(ENV.fog,[.03,.16,.08,.12,.09,.12,.19,.22,.25,.19][z.i],Math.min(1,dt*2));ENV.light=ENV.light.map((v,i)=>lerp(v,z.i>=6?[.95,.81,.78][i]:z.i===1?[.85,.92,.85][i]:[1,1,1][i],Math.min(1,dt*2)));let cam=camera();renderDynamic(cam);renderer.render(cam);drawFX(cam)}frames++;raf=requestAnimationFrame(frame)}raf=requestAnimationFrame(frame);
+
+// Suspend the whole simulation without changing the battle, menus or save format.
+export function setWorkspaceActive(active){
+ if(active===workspaceActive)return;
+ workspaceActive=active;
+ if(!active){
+  cancelAnimationFrame(raf);acc=0;clearInput();jid=null;touchLook=null;$('stick').style.transform='';
+  if(document.pointerLockElement===C)document.exitPointerLock();
+  sound.pause();
+  if(sound.ready)window.Tone.getContext().rawContext.suspend().catch(()=>{});
+ }else{
+  last=performance.now();acc=0;resize();
+  if(state==='play')sound.start();
+  raf=requestAnimationFrame(frame);
+ }
+}
 // Read-only runtime diagnostics for troubleshooting.
-window.CH_TEST={snapshot:()=>({level:S.lv,xp:S.xp,sp:S.sp,kp:S.kp,speed:walkMax(),vehicle:mount,vehicleSpeed:mount>=0?VEH[mount].speed:0,player:{...P},region:zoneAt(P.x,P.z).i,ammo,reloading,enemyCount:enemies.filter(e=>!e.dead).length,backend:renderer.backend,world:{width:W,height:H},pace:S.pace||100,mapRevision:S.mapRevision,terrainFeatures:{paths:PATHS.length,landmarks:WORLD_DESIGN.reduce((n,d)=>n+d.poi.length,0),bridges:CHANNELS.filter(Boolean).length,pools:POOLS.length},weaponTriangles:Object.entries(viewWeapon(camera())).reduce((n,[k,a])=>n+(GEO[k]?.length||0)/33*a.length,0)})};
+window.CH_TEST={snapshot:()=>({workspaceActive,sim,frames,level:S.lv,xp:S.xp,sp:S.sp,kp:S.kp,speed:walkMax(),vehicle:mount,vehicleSpeed:mount>=0?VEH[mount].speed:0,player:{...P},region:zoneAt(P.x,P.z).i,ammo,reloading,enemyCount:enemies.filter(e=>!e.dead).length,backend:renderer.backend,world:{width:W,height:H},pace:S.pace||100,mapRevision:S.mapRevision,terrainFeatures:{paths:PATHS.length,landmarks:WORLD_DESIGN.reduce((n,d)=>n+d.poi.length,0),bridges:CHANNELS.filter(Boolean).length,pools:POOLS.length},weaponTriangles:Object.entries(viewWeapon(camera())).reduce((n,[k,a])=>n+(GEO[k]?.length||0)/33*a.length,0)})};
 
 
 // Loaded for side effects by the Babylon.js entry.
