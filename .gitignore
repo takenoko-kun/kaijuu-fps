@@ -18,3 +18,6 @@ android/app/build/
 /public/assets/models/enemies/grassland_beetle/grassland_beetle_4000.glb
 /public/assets/models/enemies/grassland_beetle/grassland_beetle_1500.glb
 /public/assets/models/enemies/grassland_beetle/grassland_beetle_400.glb
+
+# Browser comparison output. It contains a high-detail production original.
+/dist-creature-preview/

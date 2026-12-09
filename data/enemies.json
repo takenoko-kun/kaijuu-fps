@@ -59,7 +59,7 @@
     {
       "id": "green_soldier_ant",
       "name": "緑野蟻",
-      "status": "master-recoverable-lod-static-prototypes-not-integrated",
+      "status": "animated-lod-preview-candidates-not-integrated",
       "master": {
         "triangles": 195680,
         "nodes": 28,
@@ -73,6 +73,11 @@
           "Death"
         ]
       },
+      "reviewLOD": [
+        { "level": 0, "triangles": 3948, "animated": true },
+        { "level": 1, "triangles": 1459, "animated": true },
+        { "level": 2, "triangles": 377, "animated": true }
+      ],
       "prototypeLOD": [
         {
           "level": 0,

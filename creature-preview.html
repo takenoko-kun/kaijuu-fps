@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="緑野蟻の原本と軽量モデルをブラウザで比較する開発用ビューアです。">
+<title>緑野蟻の3D比較 | COLOSSUS HUNTER</title>
+<link rel="stylesheet" href="./src/preview/creature-preview.css">
+</head>
+<body>
+<main>
+<header><p class="eyebrow">COLOSSUS HUNTER · 敵モデル制作台帳 02</p><h1>緑野蟻の3D比較</h1><p>左と右の視点と動きがそろいます。ドラッグで回転、ホイールや「視点の距離」で拡大・縮小できます。</p></header>
+<section class="toolbar" aria-label="再生と視点">
+<label>動き<select id="clip"><option value="Idle">待機 / Idle</option><option value="Walk" selected>歩行 / Walk</option><option value="Run">走行 / Run</option><option value="Attack">攻撃 / Attack</option><option value="Hit">被弾 / Hit</option><option value="Death">倒れる / Death</option></select></label>
+<label>再生速度<select id="speed"><option value="0.25">0.25倍</option><option value="0.5">0.5倍</option><option value="1" selected>1倍</option><option value="1.5">1.5倍</option><option value="2">2倍</option></select></label>
+<button id="play" type="button">一時停止</button>
+<button id="replay" type="button">最初から再生</button>
+<label class="check"><input type="checkbox" id="wire">ワイヤーフレーム</label>
+<label>視点の距離<input id="zoom" type="range" min="1.5" max="6" step=".05" value="3.2"></label>
+<button id="resetView" type="button">視点を戻す</button>
+</section>
+<div class="panes">
+<section aria-label="左の比較モデル" class="pane"><div class="pane-head"><label>左<select id="variant-left"></select></label><output id="status-left" aria-live="polite">読み込み中…</output></div><canvas id="view-left" aria-label="左の3Dモデル"></canvas></section>
+<section aria-label="右の比較モデル" class="pane"><div class="pane-head"><label>右<select id="variant-right"></select></label><output id="status-right" aria-live="polite">読み込み中…</output></div><canvas id="view-right" aria-label="右の3Dモデル"></canvas></section>
+</div>
+<footer>開発用モデルです。全版に高精細原本と同じ28ノード・6モーションを使用。ゲーム本編にはまだ未組み込みです。</footer>
+</main>
+<script type="module" src="./src/preview/creature-preview.ts"></script>
+</body></html>
