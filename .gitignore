@@ -13,3 +13,8 @@ android/local.properties
 android/app/build/
 *.jks
 *.keystore
+
+# Reproducible files written by tools/restore_creatures.py (already in transfer/).
+/public/assets/models/enemies/grassland_beetle/grassland_beetle_4000.glb
+/public/assets/models/enemies/grassland_beetle/grassland_beetle_1500.glb
+/public/assets/models/enemies/grassland_beetle/grassland_beetle_400.glb

@@ -520,3 +520,6 @@ resize();updateWorld(true);seedStart();titleInfo();hud();let last=performance.no
 // Read-only runtime diagnostics for troubleshooting.
 window.CH_TEST={snapshot:()=>({level:S.lv,xp:S.xp,sp:S.sp,kp:S.kp,speed:walkMax(),vehicle:mount,vehicleSpeed:mount>=0?VEH[mount].speed:0,player:{...P},region:zoneAt(P.x,P.z).i,ammo,reloading,enemyCount:enemies.filter(e=>!e.dead).length,backend:renderer.backend,world:{width:W,height:H},pace:S.pace||100,mapRevision:S.mapRevision,terrainFeatures:{paths:PATHS.length,landmarks:WORLD_DESIGN.reduce((n,d)=>n+d.poi.length,0),bridges:CHANNELS.filter(Boolean).length,pools:POOLS.length},weaponTriangles:Object.entries(viewWeapon(camera())).reduce((n,[k,a])=>n+(GEO[k]?.length||0)/33*a.length,0)})};
 
+
+// Loaded for side effects by the Babylon.js entry.
+export {};
