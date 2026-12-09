@@ -1,0 +1,12 @@
+[
+  {"zone":0,"name":"草原","minLevel":1,"maxLevel":10,"monsters":[{"no":1,"name":"草原甲虫","kind":"normal"},{"no":2,"name":"緑野蟻","kind":"normal"},{"no":21,"name":"巨角甲虫","kind":"boss","size":6}]},
+  {"zone":1,"name":"森林","minLevel":10,"maxLevel":25,"monsters":[{"no":3,"name":"森蜘蛛","kind":"normal"},{"no":4,"name":"毒羽蟲","kind":"normal"},{"no":22,"name":"深森の大蜘蛛","kind":"boss","size":15}]},
+  {"zone":2,"name":"廃墟住宅街","minLevel":25,"maxLevel":50,"monsters":[{"no":5,"name":"廃街蟻","kind":"normal"},{"no":6,"name":"鎧蜥蜴","kind":"normal"},{"no":23,"name":"廃墟の鎧獣","kind":"boss","size":30}]},
+  {"zone":3,"name":"巨大都市","minLevel":50,"maxLevel":100,"monsters":[{"no":7,"name":"都市蜘蛛","kind":"normal"},{"no":8,"name":"双角獣","kind":"normal"},{"no":24,"name":"摩天楼の巨獣","kind":"boss","size":65}]},
+  {"zone":4,"name":"砂漠","minLevel":100,"maxLevel":200,"monsters":[{"no":9,"name":"砂蠍","kind":"normal"},{"no":10,"name":"砂竜","kind":"normal"},{"no":25,"name":"砂海の皇蠍","kind":"boss","size":120}]},
+  {"zone":5,"name":"雪山","minLevel":200,"maxLevel":350,"monsters":[{"no":11,"name":"雪原獣","kind":"normal"},{"no":12,"name":"氷翼竜","kind":"normal"},{"no":26,"name":"氷河の巨竜","kind":"boss","size":180}]},
+  {"zone":6,"name":"火山地帯","minLevel":350,"maxLevel":500,"monsters":[{"no":13,"name":"熔岩蟲","kind":"normal"},{"no":14,"name":"火蜥蜴","kind":"normal"},{"no":27,"name":"熔核竜","kind":"boss","size":260}]},
+  {"zone":7,"name":"巨大生物の巣窟","minLevel":500,"maxLevel":750,"monsters":[{"no":15,"name":"巣蟲","kind":"normal"},{"no":16,"name":"巣守り","kind":"normal"},{"no":28,"name":"深淵の女王蟲","kind":"boss","size":420}]},
+  {"zone":8,"name":"災厄の大地","minLevel":750,"maxLevel":1000,"monsters":[{"no":17,"name":"災厄獣","kind":"normal"},{"no":18,"name":"奈落竜","kind":"normal"},{"no":29,"name":"天喰らいの巨獣","kind":"boss","size":700}]},
+  {"zone":9,"name":"未知の領域","minLevel":1000,"maxLevel":9999,"monsters":[{"no":19,"name":"異界蟲","kind":"normal"},{"no":20,"name":"虚空獣","kind":"normal"},{"no":30,"name":"世界を喰らう者","kind":"boss","size":1000}]}
+]

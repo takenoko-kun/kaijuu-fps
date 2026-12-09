@@ -23,3 +23,5 @@ android/app/build/
 /dist-creature-preview/
 
 /dist-workspace/
+
+__pycache__/

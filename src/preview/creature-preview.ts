@@ -10,17 +10,26 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import "@babylonjs/loaders/glTF";
 import { connectWorkspace } from "../workspace/bridge";
+import regionData from "../../data/monster-regions.json";
+
+import species from "../../data/creature-models.json";
 
 const fileRoot = new URL("./preview-models/", location.href);
-const species = {
-  beetle: { id: "01", name: "草原甲虫", prefix: "grassland_beetle", counts: [129680,3946,1435,388], joints: 23, radius: 3.65, height: .43 },
-  ant: { id: "02", name: "緑野蟻", prefix: "green_soldier_ant", counts: [195680,3948,1459,377], joints: 28, radius: 3.2, height: .27 },
-} as const;
 type SpeciesId = keyof typeof species;
-const suffixes = ["highpoly", "4000", "1500", "400"] as const;
 const versionNames = ["高精細原本", "LOD0・近距離", "LOD1・中距離", "LOD2・遠距離"];
-let current: SpeciesId = new URLSearchParams(location.search).get("unit") === "beetle" ? "beetle" : "ant";
+type Unit = (typeof regionData)[number]["monsters"][number] & {
+  zone: number; area: string; minLevel: number; maxLevel: number; model?: SpeciesId;
+};
+const modelByNo = new Map<number,SpeciesId>(Object.entries(species).map(([key,m])=>[m.no,key as SpeciesId]));
+const units: Unit[] = regionData.flatMap(r=>r.monsters.map(m=>({
+  ...m, zone:r.zone, area:r.name, minLevel:r.minLevel, maxLevel:r.maxLevel, model:modelByNo.get(m.no),
+})));
+const query = new URLSearchParams(location.search).get("unit");
+let selected = units.find(u=>String(u.no)===query||(query!==null&&u.model===query))
+            ?? units.find(u=>u.no===2)!;
+let current: SpeciesId = selected.model??"ant";
 const clips = ["Idle", "Walk", "Run", "Attack", "Hit", "Death"];
+const customNames: Record<string,string> = {Roar:"咆哮 / Roar",Flight:"飛行 / Flight"};
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const pick = byId<HTMLSelectElement>("clip");
 const rate = byId<HTMLSelectElement>("speed");
@@ -29,18 +38,6 @@ const wire = byId<HTMLInputElement>("wire");
 const zoom = byId<HTMLInputElement>("zoom");
 const view = { alpha: Math.PI / 3.3, beta: Math.PI / 2.65, radius: species[current].radius as number };
 let paused = false, clock = 0;
-const fileBytes = new Map<string, Promise<ArrayBuffer>>();
-function bytes(file: string) {
-  let cached = fileBytes.get(file);
-  if (!cached) {
-    cached = fetch(new URL(file, fileRoot)).then(response => {
-      if (!response.ok) throw new Error("GLB HTTP " + response.status);
-      return response.arrayBuffer();
-    }).catch(error => { fileBytes.delete(file); throw error; });
-    fileBytes.set(file, cached);
-  }
-  return cached;
-}
 class Pane {
   readonly canvas: HTMLCanvasElement;
   readonly select: HTMLSelectElement;
@@ -100,25 +97,19 @@ class Pane {
       setZoom(view.radius * Math.exp(e.deltaY * .0012));
     }, { passive: false });
     new ResizeObserver(() => this.engine.resize()).observe(this.canvas);
-    void this.load(initial);
   }
   async load(i: number) {
-    const version = ++this.request, unit = current, spec = species[unit], suffix = suffixes[i];
+    const version = ++this.request, unit = current, spec = species[unit], suffix = ["highpoly",...spec.lods][i];
     if (!suffix) return;
-    const file = spec.prefix + "_" + suffix + ".glb";
-    this.active?.stop();
-    this.active = undefined;
-    this.content?.dispose();
-    this.content = undefined;
-    this.shown = this.shownSpecies = undefined;
-    this.triangles = 0;
+    const file = new URL(spec.stem+"/"+suffix+".glb",fileRoot);
+    this.clearPose();
     this.status.value = "読み込み中…";
     this.error = "";
     try {
-      const asset = await LoadAssetContainerAsync(new Uint8Array(await bytes(file)), this.scene, { pluginExtension: ".glb", name: file });
+      const asset = await LoadAssetContainerAsync(file.href, this.scene, { pluginExtension: ".glb" });
       if (version !== this.request) { asset.dispose(); return; }
       const triangles = asset.meshes.reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0);
-      if (triangles !== spec.counts[i] || !clips.every(name => asset.animationGroups.some(g => g.name === name && g.targetedAnimations.length === spec.joints))) {
+      if (triangles !== spec.counts[i] || ![...clips,...spec.extraClips].every(name => asset.animationGroups.some(g => g.name === name && g.targetedAnimations.length === spec.tracks))) {
         asset.dispose(); throw new Error("モデルの面数または関節アニメーションが一致しません。");
       }
       this.content = asset;
@@ -134,6 +125,18 @@ class Pane {
       this.error = String(error);
       this.status.value = "読込失敗。別モデルを選んでください。";
     }
+  }
+  clear() {
+    this.request++;
+    this.clearPose();
+  }
+  clearPose() {
+    this.active?.stop(true);
+    this.active = undefined;
+    this.content?.dispose();
+    this.content = undefined;
+    this.shown = this.shownSpecies = undefined;
+    this.triangles = 0;
   }
   chooseClip() {
     this.active?.stop(true);
@@ -154,8 +157,19 @@ class Pane {
     }
     this.camera.alpha = view.alpha; this.camera.beta = view.beta; this.camera.radius = view.radius;
     this.scene.forceWireframe = wire.checked;
+    this.parts();
     if (this.active) this.active.goToFrame(this.active.from + phase * (this.active.to - this.active.from));
     this.scene.render();
+  }
+  parts() {
+    if (this.shownSpecies !== "boss" || !this.content) return;
+    const set=(name:string,visible:boolean)=>{
+      const n=this.content?.transformNodes.find(v=>v.name===name)??this.content?.meshes.find(v=>v.name===name);
+      n?.setEnabled(visible);
+    };
+    set("Exposed_Core",byId<HTMLInputElement>("shell-break").checked);
+    set("Carapace",!byId<HTMLInputElement>("shell-break").checked);
+    set("Great_Horn",!byId<HTMLInputElement>("horn-break").checked);
   }
   report() {
     return { species: this.shownSpecies, model: this.shown, triangles: this.triangles, error: this.error,
@@ -163,71 +177,168 @@ class Pane {
       limb: (this.content && [...this.content.transformNodes, ...this.content.meshes].find(n => n.name === "L_Front_Femur"))?.rotationQuaternion?.asArray() };
   }
 }
-function updateSpecies() {
-  const spec = species[current];
-  byId("unit-heading").textContent = spec.name;
-  byId("unit-details").textContent = `No.${spec.id}・草原 ／ ${spec.joints}関節・6モーション ／ 本編には未組み込み`;
-  document.title = spec.name + "の3D比較 | COLOSSUS HUNTER";
-  for (const id of Object.keys(species)) byId("unit-" + id).setAttribute("aria-pressed", String(id === current));
+const number = (n:number) => String(n).padStart(2,"0");
+const areaFilter = byId<HTMLSelectElement>("area-filter");
+const list = byId("monster-list");
+const modelPanel = byId("model-panel");
+const empty = byId("unit-empty");
+const unsupported = byId("webgl-unavailable");
+const groups: HTMLElement[] = [];
+const selectButtons = new Map<number,HTMLButtonElement>();
+const zoneChoices = new Map(regionData.map(r=>[String(r.zone),r.name]));
+const modelCount = units.filter(u=>u.model).length;
+byId("catalog-summary").textContent = `全${regionData.length}エリア・${units.length}種　専用3D ${modelCount}/${units.length}`;
+for (const r of regionData) {
+  areaFilter.add(new Option(r.name,String(r.zone)));
+  const sec = document.createElement("section");
+  sec.className = "area-group";
+  sec.setAttribute("aria-labelledby","area-heading-"+r.zone);
+  const h = document.createElement("h3");
+  h.id = "area-heading-"+r.zone;
+  h.textContent = `${number(r.zone+1)}　${r.name}`;
+  sec.append(h);
+  for (const u of units.filter(u=>u.zone===r.zone)) {
+    const item = document.createElement("button");
+    const label = document.createElement("strong");
+    const state = document.createElement("span");
+    const id = document.createElement("span");
+    item.type = "button";
+    item.className = "monster-row";
+    item.id = "unit-"+(u.model??number(u.no));
+    item.dataset.no = String(u.no);
+    item.setAttribute("aria-pressed","false");
+    label.textContent = u.name;
+    id.className = "monster-no";
+    id.textContent = "No."+number(u.no);
+    state.className = u.model?"unit-state ready":"unit-state planned";
+    state.textContent = `${u.kind==="boss"?"ボス":"通常敵"} ・ ${u.model?"3D確認可":"専用3D未制作"}`;
+    item.append(label,id,state);
+    item.addEventListener("click",()=>showUnit(u));
+    sec.append(item);
+    selectButtons.set(u.no,item);
+  }
+  groups.push(sec);
+  list.append(sec);
 }
+function updateFilter() {
+  const value=areaFilter.value;
+  for(const [i,group] of groups.entries())group.hidden=value!=="all"&&Number(value)!==regionData[i].zone;
+  list.scrollTop=0;
+  if(value!=="all"&&selected.zone!==Number(value))showUnit(units.find(u=>u.zone===Number(value))!);
+  const caption=value==="all"?"全エリア":zoneChoices.get(value);
+  const hits=value==="all"?units.length:units.filter(u=>u.zone===Number(value)).length;
+  byId("catalog-visible").textContent = caption+" · "+hits+"種を表示";
+}
+areaFilter.addEventListener("change",updateFilter);
+
+let panes: Pane[] = [];
+let webglFailed = false;
+let active = true, raf = 0, draws = 0, last = 0, prev = 0;
 function setZoom(value: number) {
-  view.radius = Math.max(1.5, Math.min(6, value));
+  view.radius = Math.max(Number(zoom.min), Math.min(Number(zoom.max), value));
   zoom.value = String(view.radius);
 }
-updateSpecies();
-setZoom(species[current].radius);
-try {
-  const panes = [new Pane("left", 0), new Pane("right", 1)];
-  pick.addEventListener("change", () => { clock = 0; for (const pane of panes) pane.chooseClip(); });
-  play.addEventListener("click", () => { paused = !paused; play.textContent = paused ? "再生" : "一時停止"; });
-  zoom.addEventListener("input", () => setZoom(Number(zoom.value)));
-  function resetView() {
-    view.alpha = Math.PI/3.3; view.beta = Math.PI/2.65; setZoom(species[current].radius);
-  }
-  for (const id of Object.keys(species) as SpeciesId[]) {
-    byId("unit-" + id).addEventListener("click", () => {
-      if (current === id) return;
-      current = id;
-      clock = 0;
-      updateSpecies();
-      resetView();
-      for (const pane of panes) void pane.load(Number(pane.select.value));
-    });
-  }
-  byId("resetView").addEventListener("click", resetView);
-  const phase = () => {
-    const d = (panes.find(p => p.active) || panes[0]).duration();
-    return ["Attack","Hit","Death"].includes(pick.value) ? Math.min(1,clock/d) : (clock/d)%1;
-  };
-  byId("replay").addEventListener("click", () => { clock = 0; paused = false; play.textContent = "一時停止"; });
-  play.addEventListener("click", () => { if (!paused && phase() >= 1) clock = 0; });
-  let last = performance.now(), prev = last, active = true, draws = 0, raf = 0;
-  function frame(t: number) {
-    if (!active) return;
-    if (!paused) clock += Math.min(.12, (t - last) / 1000) * Number(rate.value);
-    last = t;
-    if (t - prev >= 24) {
-      const offset = phase();
-      for (const pane of panes) pane.draw(offset);
-      prev = t;
-      draws++;
-    }
-    raf = requestAnimationFrame(frame);
-  }
-  Object.assign(window, { CH_CREATURE_PREVIEW: () => ({ current, active, draws, view: {...view}, phase: phase(), wire: wire.checked,
-    running: !paused, clip: pick.value, panes: panes.map(p => p.report()) }) });
-  connectWorkspace(visible => {
-    if (visible === active) return;
-    active = visible;
-    if (!active) cancelAnimationFrame(raf);
-    else {
-      for (const pane of panes) pane.engine.resize();
-      last = prev = performance.now();
-      raf = requestAnimationFrame(frame);
-    }
-  });
-  raf = requestAnimationFrame(frame);
-} catch (error) {
-  for (const side of ["left","right"]) byId<HTMLOutputElement>("status-"+side).value = "WebGLを起動できません。";
-  console.error(error);
+function resetView() {
+  view.alpha = Math.PI/3.3; view.beta = Math.PI/2.65;
+  setZoom(species[current].radius);
 }
+function ensurePanes() {
+  if(panes.length||webglFailed)return;
+  try{
+    panes.push(new Pane("left",0));
+    panes.push(new Pane("right",1));
+  }catch{
+    for(const p of panes)p.engine.dispose();
+    panes=[];
+    webglFailed=true;
+  }
+}
+function showUnit(u:Unit) {
+  selected=u;
+  byId("unit-area").textContent = `エリア ${number(u.zone+1)} / ${u.area}`;
+  byId("unit-heading").textContent = u.name;
+  const lv = u.maxLevel===9999?`Lv.${u.minLevel}〜`:`Lv.${u.minLevel}〜${u.maxLevel}`;
+  const role=u.kind==="boss"?"ボス":"通常敵";
+  const details=[`No.${number(u.no)}`,role,`エリア目安 ${lv}`];
+  if(u.kind==="boss"&&u.size) details.push(u.size.toLocaleString("ja-JP")+"m級");
+  if(u.model) {
+    const m=species[u.model];
+    details.push(`本編組込み済み・${m.joints}ノード・${clips.length+m.extraClips.length}モーション`);
+  } else details.push("専用3D未制作");
+  byId("unit-details").textContent = details.join(" ／ ");
+  document.title = u.name+" | COLOSSUS HUNTER ユニット確認";
+  for(const [id,button] of selectButtons)button.setAttribute("aria-pressed",String(id===u.no));
+  empty.hidden=!!u.model;
+  cancelFrame();
+  if(!u.model){
+    for(const p of panes)p.clear();
+    modelPanel.hidden=true;
+    unsupported.hidden=true;
+    return;
+  }
+  current=u.model;
+  const clipBefore=pick.value;
+  for(const option of [...pick.options]) if(option.dataset.extra)option.remove();
+  for(const name of species[current].extraClips){
+    const option=new Option(customNames[name]??name,name);
+    option.dataset.extra="true";
+    pick.add(option);
+  }
+  pick.value=clips.includes(clipBefore)||species[current].extraClips.some(name => name === clipBefore)?clipBefore:"Walk";
+
+  byId("boss-detail").hidden=current!=="boss";
+  zoom.min=current==="boss"?"3.5":"1.5";
+  zoom.max=species[current].fit==="boss"?"20":species[current].fit==="flying"?"9":"6";
+  clock=0;resetView();
+  modelPanel.hidden=false;
+  ensurePanes();
+  modelPanel.hidden=webglFailed;
+  unsupported.hidden=!webglFailed;
+  if(webglFailed)return;
+  for(const pane of panes)void pane.load(Number(pane.select.value));
+  queueFrame();
+}
+function phase() {
+  const d = (panes.find(p=>p.active)??panes[0])?.duration()??1;
+  return ["Attack","Hit","Death","Roar"].includes(pick.value) ? Math.min(1,clock/d) : (clock/d)%1;
+}
+function cancelFrame() {
+  if(!raf)return;
+  cancelAnimationFrame(raf);
+  raf=0;
+}
+function queueFrame() {
+  if(raf||!active||!selected.model||!panes.length)return;
+  for(const pane of panes)pane.engine.resize();
+  last=prev=performance.now();
+  raf=requestAnimationFrame(renderFrame);
+}
+function renderFrame(t:number) {
+  if(!active||!selected.model){raf=0;return;}
+  if(!paused)clock+=Math.min(.12,(t-last)/1000)*Number(rate.value);
+  last=t;
+  if(t-prev>=24){
+    const offset=phase();
+    for(const pane of panes)pane.draw(offset);
+    prev=t;draws++;
+  }
+  raf=requestAnimationFrame(renderFrame);
+}
+pick.addEventListener("change",()=>{clock=0;for(const pane of panes)pane.chooseClip();});
+play.addEventListener("click",()=>{
+  paused=!paused;
+  if(!paused&&phase()>=1)clock=0;
+  play.textContent=paused?"再生":"一時停止";
+});
+zoom.addEventListener("input",()=>setZoom(Number(zoom.value)));
+byId("resetView").addEventListener("click",resetView);
+byId("replay").addEventListener("click",()=>{clock=0;paused=false;play.textContent="一時停止";});
+Object.assign(window,{CH_CREATURE_PREVIEW:()=>({current:selected.model,selectedNo:selected.no,zone:selected.zone,active,draws,
+  view:{...view},phase:phase(),wire:wire.checked,running:!paused,clip:pick.value,panes:panes.map(p=>p.report())})});
+connectWorkspace(visible=>{
+  if(visible===active)return;
+  active=visible;
+  if(active)queueFrame();else cancelFrame();
+});
+updateFilter();
+showUnit(selected);

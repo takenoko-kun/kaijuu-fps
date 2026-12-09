@@ -4,6 +4,7 @@ import {
   HemisphericLight, DirectionalLight
 } from "@babylonjs/core";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
+import { CreatureVisuals } from "./CreatureVisuals";
 
 type Instance = { m: ArrayLike<number>; c: ArrayLike<number> };
 type Group = Record<string, Instance[]>;
@@ -22,7 +23,7 @@ type Options = {
 /**
  * Transitional renderer for the old procedural geometry/instance contract.
  * World simulation, collisions, UI and saves stay in the legacy runtime.
- * GLB actors and Havok bodies will be introduced after visual parity tests.
+ * The region-0 GLB actors use the same gameplay contract; physics stays unchanged.
  */
 export class BabylonRenderer {
   readonly backend = "Babylon.js (migration)";
@@ -32,6 +33,7 @@ export class BabylonRenderer {
   readonly weapon: Store = {};
   readonly engine: Engine;
   readonly scene: Scene;
+  readonly creatures: CreatureVisuals;
   readonly weaponScene: Scene;
   private readonly camera: FreeCamera;
   private readonly weaponCamera: FreeCamera;
@@ -44,6 +46,8 @@ export class BabylonRenderer {
   constructor(private readonly options: Options) {
     this.engine = new Engine(options.canvas, false, { stencil: true, preserveDrawingBuffer: false }, false);
     this.scene = this.makeScene();
+    this.scene.animationsEnabled = false; // The shared game clock scrubs creature clips.
+    this.creatures = new CreatureVisuals(this.scene);
     this.weaponScene = this.makeScene();
     this.weaponScene.autoClear = false;
     this.weaponScene.autoClearDepthAndStencil = true;
@@ -199,6 +203,7 @@ export class BabylonRenderer {
   }
 
   dispose(): void {
+    this.creatures.dispose();
     this.scene.dispose();
     this.weaponScene.dispose();
     this.engine.dispose();
