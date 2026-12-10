@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="COLOSSUS HUNTER 開発版。全10地域を本編データから真上に表示します。">
+<title>マップ確認｜COLOSSUS HUNTER</title>
+<link rel="stylesheet" href="./src/maps/map-preview.css">
+</head>
+<body>
+<div class="layout">
+<aside class="index" aria-label="マップ一覧">
+  <header class="index-head"><p class="eyebrow">FIELD ATLAS</p><h1>マップ一覧<span id="count"></span></h1></header>
+  <nav id="map-list" aria-label="確認する地域"></nav>
+</aside>
+<main class="view" id="map-view" aria-labelledby="map-heading">
+  <header class="view-head">
+    <div><p class="eyebrow" id="area-code">上空ビュー</p><h2 id="map-heading">地形を読み込み中</h2><p id="map-info" class="info"></p></div>
+    <fieldset class="layers" aria-label="マップ表示"><legend>マップ表示</legend><label><input id="show-pins" type="checkbox" checked> 地点名</label><label><input id="show-grid" type="checkbox"> 目盛り線</label></fieldset>
+  </header>
+  <div id="stage" class="stage" tabindex="0" aria-label="上空ビュー。矢印キーで移動、プラスとマイナスで拡大縮小。" aria-describedby="interactions" aria-busy="true">
+    <div id="map-motion" class="motion">
+      <img id="terrain" alt="" draggable="false" decoding="async">
+      <div id="grid" class="terrain-grid" hidden></div>
+      <div id="pins" class="pins"></div>
+    </div>
+    <div id="loading" role="status" class="loading">地形図を準備中…</div>
+    <div class="compass" aria-label="画面上が北"><span>北</span><i aria-hidden="true"></i></div>
+    <div class="scale" aria-live="off"><i id="scale-rule"></i><span id="scale-label"></span></div>
+  </div>
+  <div class="toolbar">
+    <div class="legend" id="legend"><span><i class="camp"></i>町・拠点</span><span><i class="landmark"></i>名所・橋</span><span><i class="boss"></i>ボスの初期位置</span></div>
+    <div class="zoom" aria-label="地図の拡大縮小">
+      <button type="button" id="zoom-out" title="縮小" aria-label="縮小">−</button>
+      <output id="zoom-value" aria-label="拡大率">100%</output>
+      <button type="button" id="zoom-in" title="拡大" aria-label="拡大">＋</button>
+      <button type="button" id="zoom-reset">全体表示</button>
+    </div>
+  </div>
+  <p class="hint" id="interactions">ドラッグで移動・ホイールや ＋／− で拡大縮小。地図をダブルクリックするとその場所を拡大できます。</p>
+  <div id="points-area" class="points-area" hidden>
+    <h3>地点から探す</h3><ul id="point-list"></ul>
+  </div>
+  <p class="source">本編の地形・道路・配置物を使用。色と陰影は地形を見やすく調整しています。</p>
+</main>
+</div>
+<script type="module" src="./src/maps/map-preview.ts"></script>
+</body>
+</html>

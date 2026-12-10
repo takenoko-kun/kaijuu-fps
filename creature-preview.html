@@ -42,7 +42,15 @@
 <label class="check"><input type="checkbox" id="wire">ワイヤーフレーム</label>
 <label>視点の距離<input id="zoom" type="range" min="1.5" max="6" step=".05" value="3.2"></label>
 <button id="resetView" type="button">視点を戻す</button>
-<div id="boss-detail" hidden><label class="check"><input type="checkbox" id="shell-break">甲殻破壊</label><label class="check"><input type="checkbox" id="horn-break">角破壊</label></div>
+<div id="boss-detail" hidden>
+  <label class="check" data-boss-part="shell"><input type="checkbox" id="shell-break">甲殻破壊</label>
+  <label class="check" data-boss-part="head"><input type="checkbox" id="horn-break"><span id="head-break-label">角破壊</span></label>
+  <label class="check" data-boss-part="left"><input type="checkbox" id="left-break">左脚破壊</label>
+  <label class="check" data-boss-part="right"><input type="checkbox" id="right-break">右脚破壊</label>
+  <label class="check" data-boss-part="tail"><input type="checkbox" id="tail-break">尾破壊</label>
+  <label class="check" data-boss-part="wingL"><input type="checkbox" id="wing-left-break">左翼破壊</label>
+  <label class="check" data-boss-part="wingR"><input type="checkbox" id="wing-right-break">右翼破壊</label>
+</div>
 </section>
 <div class="panes">
 <section aria-label="左の比較モデル" class="pane"><div class="pane-head"><label>左<select id="variant-left"></select></label><output id="status-left" aria-live="polite">読み込み中…</output></div><canvas id="view-left" aria-label="左の3Dモデル"></canvas></section>

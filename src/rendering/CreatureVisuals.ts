@@ -6,6 +6,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import "@babylonjs/loaders/glTF";
 
+import {showBossParts} from "./BossVisualParts";
 import stems from "../../data/creature-models.json";
 
 type Species = keyof typeof stems;
@@ -22,7 +23,8 @@ type Cached = { template?: AssetContainer; failedUntil?: number; inflight?: bool
 type Visible = {
   root: TransformNode; entries: InstantiatedEntries; groups: Map<string,AnimationGroup>;
   species: Species; tier: number; seen: number; clip?: AnimationGroup; pose: string; phase: number;
-  parts: Map<string,TransformNode>; rotation: Quaternion;
+  parts: Map<string,TransformNode[]>; rotation: Quaternion;
+  gait?: { x: number; z: number; t: number; phase: number };
 };
 
 export function speciesFor(e: Pick<CreatureView,"zone"|"index"|"boss">): Species | null {
@@ -39,21 +41,52 @@ export function chooseTier(distance: number, species: Species, previous?: number
 const clamp01 = (v: number) => Math.max(0,Math.min(1,v));
 const cycle = (v: number) => ((v%1)+1)%1;
 type Pose = { clip: string; phase: number };
+const bossFlightPeriods: Partial<Record<Species,number>> = {glacialBoss:1.62,calderaBoss:2.04,worldDevourerBoss:2.64};
+type Stance = readonly [walkSupport:number,runSupport:number,walkLength:number,runLength:number];
+const distanceGaits: Partial<Record<Species,Stance>> = {
+  skyscraperBoss:[.74,.66,.195,.29],
+  imperialScorpionBoss:[.72,.63,.136,.225],
+  glacialBoss:[.73,.60,.145,.24],
+  calderaBoss:[.73,.60,.145*.84,.24*.84],
+  hiveQueenBoss:[.75,.67,.105,.156],
+  skyDevourerBoss:[.76,.65,.135,.185],
+  worldDevourerBoss:[.76,.64,.163,.218],
+};
+function attackClip(species: Species, kind?: string): string {
+  const clip = kind==="毒弾" ? "Poison" : kind==="衝撃波" ? "Shockwave" : kind==="尾のなぎ払い" ? "Sweep" : "Attack";
+  if(stems[species].extraClips.some(name=>name===clip))return clip;
+  // The grassland beetle uses its established roar for the poison shot pose.
+  return kind==="毒弾"&&species==="boss" ? "Roar" : "Attack";
+}
 export function choosePose(e: CreatureView, t: number, dead: boolean, species: Species): Pose {
-  if (dead) return {clip:"Death",phase:clamp01((7-(e.life??7))/(species==="boss"?1.55:1.1))};
+  if (dead) return {clip:"Death",phase:clamp01((7-(e.life??7))/(stems[species].fit==="boss"?1.55:1.1))};
   // The peak of the model's strike meets the existing damage/shot trigger.
   if (e.wind>0) {
     const wind = Math.max(.001,e.windTotal??e.wind);
-    return {clip:species==="boss"&&e.attackKind==="毒弾"?"Roar":"Attack",phase:clamp01(1-e.wind/wind)*.59};
+    return {clip:attackClip(species,e.attackKind),phase:clamp01(1-e.wind/wind)*.59};
   }
   const sinceImpact=t-(e.impactTime??-100);
   if (sinceImpact >= 0 && sinceImpact < .40) {
-    return {clip:species==="boss"&&e.impactKind==="毒弾"?"Roar":"Attack",phase:.59+.41*sinceImpact/.4};
+    return {clip:attackClip(species,e.impactKind),phase:.59+.41*sinceImpact/.4};
   }
   const sinceHit=t-(e.hitTime??-100);
   if (sinceHit>=0 && sinceHit<.22) return {clip:"Hit",phase:sinceHit/.22};
-  if (stems[species].fit==="flying" && e.flight>.015) return {clip:"Flight",phase:cycle(t/.22+e.id)};
-  if (e.speed > .18) return {clip:e.aggro?"Run":"Walk",phase:cycle(e.phase*(e.aggro?.48:.63))};
+  const bossFlight = bossFlightPeriods[species];
+  if (bossFlight) {
+    const damaged=!!(e.parts.wingL?.broken || e.parts.wingR?.broken);
+    if(e.flight>e.size*(damaged?.017:.009)){
+      return {clip:"Flight",phase:cycle(t/bossFlight+e.id)};
+    }
+  }
+  if (stems[species].fit==="flying" && e.flight>.015) {
+    const flightCycle = species==="frostwing" ? .86 : species==="abyssDrake" ? 1.13 : species==="otherworldInsect" ? .72 : .22;
+    return {clip:"Flight",phase:cycle(t/flightCycle+e.id)};
+  }
+  if (e.speed > .18) {
+    // Visual cadence only. The legacy simulation still owns the actor's speed and position.
+    const strideCadence=species==="magmaBeetle"?.82:species==="emberMonitor"?1.19:species==="bastionSpider"?.82:species==="voidBeast"?.87:1;
+    return {clip:e.aggro?"Run":"Walk",phase:cycle(e.phase*(e.aggro?.48:.63)*strideCadence)};
+  }
   return {clip:"Idle",phase:cycle(t*.49+e.id*7)};
 }
 
@@ -81,7 +114,7 @@ export class CreatureVisuals {
     void LoadAssetContainerAsync(url.href,this.scene,{pluginExtension:".glb"}).then(asset=>{
       if (this.disposed) {asset.dispose();return;}
       const tr=asset.meshes.reduce((n,m)=>n+m.getTotalIndices()/3,0);
-      if (tr!==model.counts[tier+1] || !baseClips.every(name=>asset.animationGroups.some(g=>g.name===name&&g.targetedAnimations.length>=15))) {
+      if (tr!==model.counts[tier+1] || ![...baseClips,...model.extraClips].every(name=>asset.animationGroups.some(g=>g.name===name&&g.targetedAnimations.length>=15))) {
         asset.dispose();
         throw new Error("Creature asset does not match checked metadata: "+key);
       }
@@ -97,7 +130,7 @@ export class CreatureVisuals {
     const pref="actor_"+id+"_";
     const root=new TransformNode(pref+"anchor",this.scene);
     const entries=asset.instantiateModelsToScene(name=>pref+name,false,{doNotInstantiate:false});
-    const parts=new Map<string,TransformNode>();
+    const parts=new Map<string,TransformNode[]>();
     for(const r of entries.rootNodes) {
       // Container roots are TransformNodes in these GLBs. The legacy position is authoritative.
       if(r instanceof TransformNode) {
@@ -105,7 +138,10 @@ export class CreatureVisuals {
         const all=[r,...r.getChildren(undefined,false)];
         for(const n of all) if(n instanceof TransformNode&&n.name.startsWith(pref)) {
           const key=n.name.slice(pref.length);
-          if(!parts.has(key)) parts.set(key,n);
+          // Babylon gives a skinned GLB node's transform and its detached draw
+          // mesh the same name. Keep both or a broken wing can still be visible.
+          const nodes=parts.get(key);
+          if(nodes)nodes.push(n);else parts.set(key,[n]);
         }
       }
     }
@@ -137,7 +173,7 @@ export class CreatureVisuals {
     if(ready&&(!v||v.tier!==readyTier)&&this.installs<3) {
       this.installs++;
       const next=this.create(ready,species,readyTier,e.id);
-      if(v)this.drop(v);
+      if(v){ next.gait=v.gait; this.drop(v); }
       this.actors.set(e.id,next);
       v=next;
     }
@@ -149,17 +185,46 @@ export class CreatureVisuals {
     v.root.rotationQuaternion=v.rotation;
     const scale=e.size*asset.scale;
     v.root.scaling.setAll(scale);
-    if(species==="boss") {
-      const set=(key:string,enabled:boolean)=>{
-        const p=v?.parts.get(key);
-        if(p&&p.isEnabled(false)!==enabled)p.setEnabled(enabled);
-      };
-      set("Carapace",!e.parts.shell?.broken);
-      set("Exposed_Core",!!e.parts.shell?.broken);
-      set("Great_Horn",!e.parts.head?.broken);
-      for(const side of ["L","R"])for(const limb of ["Front","Mid","Rear"])set(side+"_"+limb+"_Femur",!e.parts[side==="L"?"left":"right"]?.broken);
+    const setVisible=(key:string,enabled:boolean)=>{
+      for(const p of v?.parts.get(key)??[]){
+        if(p.isEnabled(false)!==enabled)p.setEnabled(enabled);
+      }
+    };
+    showBossParts(species,part=>!!e.parts[part]?.broken,setVisible);
+    if(species==="frostwing" || species==="abyssDrake") {
+      for(const side of ["L","R"] as const) {
+        const intact=!e.parts[side==="L"?"wingL":"wingR"]?.broken;
+        setVisible(side+"_Wing_Shoulder",intact);
+        setVisible(side+"_Wing_Web",intact);
+      }
+    }
+    if(species==="otherworldInsect") {
+      for (const side of ["L","R"] as const) {
+        const intact=!e.parts[side==="L"?"wingL":"wingR"]?.broken;
+        for (const pair of ["Front","Rear"]) {
+          setVisible(side+"_"+pair+"_Wing_Root",intact);
+          setVisible(side+"_"+pair+"_Wing_Film",intact);
+        }
+      }
     }
     const pose=choosePose(e,t,dead,species);
+    const stance=distanceGaits[species];
+    if(stance) {
+      // Use visual foot travel in metres without replacing the simulation's speed.
+      // Preserve phase when moving between the three render tiers.
+      const run=pose.clip==="Run", last=v.gait;
+      let phase=last?.phase??0;
+      if(last&&(run||pose.clip==="Walk")){
+        const travelled=Math.hypot(e.x-last.x,e.z-last.z);
+        const dt=t-last.t;
+        if(dt>0&&dt<.75&&travelled<=Math.max(.08,e.speed*dt*1.5)){
+          const contact=stance[run?1:0], stroke=stance[run?3:2];
+          phase=cycle(phase+travelled*contact/(e.size*stroke));
+        }
+      }
+      v.gait={x:e.x,z:e.z,t,phase};
+      if(run||pose.clip==="Walk")pose.phase=phase;
+    }
     const next=v.groups.get(pose.clip)??v.groups.get("Idle");
     if(next!==v.clip) {
       v.clip?.stop(true);
@@ -188,8 +253,8 @@ export class CreatureVisuals {
       id,species:v.species,lod:v.tier,pose:v.pose,phase:v.phase,treatedTriangles:stems[v.species].counts[v.tier+1],
       position:v.root.position.asArray(), yaw:v.rotation.toEulerAngles().y,
       // Inspect the rendered state, not merely the gameplay part flags.
-      shell:v.parts.get("Carapace")?.isEnabled(false),horn:v.parts.get("Great_Horn")?.isEnabled(false),
-      core:v.parts.get("Exposed_Core")?.isEnabled(false),
+      shell:v.parts.get("Carapace")?.some(p=>p.isEnabled(false)),horn:v.parts.get("Great_Horn")?.some(p=>p.isEnabled(false)),
+      core:v.parts.get("Exposed_Core")?.some(p=>p.isEnabled(false)),
     }));
   }
   dispose(): void {

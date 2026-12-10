@@ -1,0 +1,21 @@
+#residentTalkHint {
+  position: fixed; z-index: 8; left: 50%; top: calc(50% + 31px); transform: translateX(-50%);
+  max-width: calc(100% - 24px); margin: 0; padding: 7px 13px; white-space: nowrap;
+  background: #14201ded; border: 1px solid #a896657f; color: #fff4d8;
+  border-radius: 6px; font-size: 14px; text-shadow: 0 1px 3px #0a1110; pointer-events: none;
+}
+#residentTalkHint[data-touch="true"]{pointer-events:auto}
+#residentDialogue {
+  position:fixed; z-index: 9; left:50%; bottom:clamp(68px, 12dvh, 130px);
+  transform:translateX(-50%); width:min(580px,calc(100% - 28px)); display:grid; gap:.48rem;
+  padding:14px 17px 14px; background: #141e1df5; border:1px solid #aa9363;
+  border-radius:9px; box-shadow:0 10px 36px #080c0cb8,inset 0 0 0 3px #212b25;
+  color:#f4f1e0;
+}
+#residentDialogue[hidden],#residentTalkHint[hidden]{display:none}
+#residentDialogue strong{font-size:16px;color:#f1d29a}
+#residentDialogue p{margin:0;line-height:1.6;font-size:16px}
+#residentDialogue footer{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+#residentDialogue small{font-size:13px;color:#c9cbbb}
+#residentDialogue button{min-height:42px}
+@media(max-height:470px){#residentDialogue{bottom:14px}}

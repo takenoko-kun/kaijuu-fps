@@ -1,3 +1,4 @@
+import {bossVisualParts,showBossParts,type BossPart} from "../rendering/BossVisualParts";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
@@ -14,7 +15,11 @@ import regionData from "../../data/monster-regions.json";
 
 import species from "../../data/creature-models.json";
 
+// The workspace compares exactly the same LOD files the game uses.
+declare const __COLOSSUS_SHARED_GAME_LODS__: boolean;
+const useGameLods = typeof __COLOSSUS_SHARED_GAME_LODS__ !== "undefined" && __COLOSSUS_SHARED_GAME_LODS__;
 const fileRoot = new URL("./preview-models/", location.href);
+const gameLodRoot = new URL("./creatures/", location.href);
 type SpeciesId = keyof typeof species;
 const versionNames = ["高精細原本", "LOD0・近距離", "LOD1・中距離", "LOD2・遠距離"];
 type Unit = (typeof regionData)[number]["monsters"][number] & {
@@ -29,7 +34,8 @@ let selected = units.find(u=>String(u.no)===query||(query!==null&&u.model===quer
             ?? units.find(u=>u.no===2)!;
 let current: SpeciesId = selected.model??"ant";
 const clips = ["Idle", "Walk", "Run", "Attack", "Hit", "Death"];
-const customNames: Record<string,string> = {Roar:"咆哮 / Roar",Flight:"飛行 / Flight"};
+const customNames: Record<string,string> = {Roar:"咆哮 / Roar",Flight:"飛行 / Flight",Poison:"毒弾 / Poison",Shockwave:"衝撃波 / Shockwave",Sweep:"尾のなぎ払い / Sweep"};
+const partCheckbox: Record<BossPart,string> = {shell:"shell-break",head:"horn-break",left:"left-break",right:"right-break",tail:"tail-break",wingL:"wing-left-break",wingR:"wing-right-break"};
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const pick = byId<HTMLSelectElement>("clip");
 const rate = byId<HTMLSelectElement>("speed");
@@ -67,6 +73,7 @@ class Pane {
     this.scene.clearColor = new Color4(.11, .15, .12, 1);
     this.camera = new ArcRotateCamera("matched", view.alpha, view.beta, view.radius, new Vector3(0,species[current].height,0), this.scene);
     this.camera.minZ = .05;
+    this.camera.maxZ = 16000;
     this.camera.fov = .58;
     const soft = new HemisphericLight("fill", new Vector3(.08,1,-.07), this.scene);
     soft.intensity = 1.25;
@@ -101,7 +108,7 @@ class Pane {
   async load(i: number) {
     const version = ++this.request, unit = current, spec = species[unit], suffix = ["highpoly",...spec.lods][i];
     if (!suffix) return;
-    const file = new URL(spec.stem+"/"+suffix+".glb",fileRoot);
+    const file = new URL(spec.stem+"/"+suffix+".glb",i===0||!useGameLods?fileRoot:gameLodRoot);
     this.clearPose();
     this.status.value = "読み込み中…";
     this.error = "";
@@ -154,6 +161,7 @@ class Pane {
     if (this.targetSpecies !== current) {
       this.targetSpecies = current;
       this.camera.setTarget(new Vector3(0,species[current].height,0));
+      this.camera.minZ=Math.max(.05,species[current].radius*.0012);
     }
     this.camera.alpha = view.alpha; this.camera.beta = view.beta; this.camera.radius = view.radius;
     this.scene.forceWireframe = wire.checked;
@@ -162,14 +170,17 @@ class Pane {
     this.scene.render();
   }
   parts() {
-    if (this.shownSpecies !== "boss" || !this.content) return;
-    const set=(name:string,visible:boolean)=>{
-      const n=this.content?.transformNodes.find(v=>v.name===name)??this.content?.meshes.find(v=>v.name===name);
-      n?.setEnabled(visible);
-    };
-    set("Exposed_Core",byId<HTMLInputElement>("shell-break").checked);
-    set("Carapace",!byId<HTMLInputElement>("shell-break").checked);
-    set("Great_Horn",!byId<HTMLInputElement>("horn-break").checked);
+    if(!this.shownSpecies || !this.content)return;
+    showBossParts(this.shownSpecies,part=>byId<HTMLInputElement>(partCheckbox[part]).checked,
+      (name,visible)=>{
+        // A skin can be drawn by a separate Babylon mesh with the same name.
+        for(const node of this.content?.transformNodes??[]){
+          if(node.name===name&&node.isEnabled(false)!==visible)node.setEnabled(visible);
+        }
+        for(const mesh of this.content?.meshes??[]){
+          if(mesh.name===name&&mesh.isEnabled(false)!==visible)mesh.setEnabled(visible);
+        }
+      });
   }
   report() {
     return { species: this.shownSpecies, model: this.shown, triangles: this.triangles, error: this.error,
@@ -276,6 +287,7 @@ function showUnit(u:Unit) {
     unsupported.hidden=true;
     return;
   }
+  const oldModel=current;
   current=u.model;
   const clipBefore=pick.value;
   for(const option of [...pick.options]) if(option.dataset.extra)option.remove();
@@ -286,9 +298,17 @@ function showUnit(u:Unit) {
   }
   pick.value=clips.includes(clipBefore)||species[current].extraClips.some(name => name === clipBefore)?clipBefore:"Walk";
 
-  byId("boss-detail").hidden=current!=="boss";
-  zoom.min=current==="boss"?"3.5":"1.5";
-  zoom.max=species[current].fit==="boss"?"20":species[current].fit==="flying"?"9":"6";
+  const editableParts=bossVisualParts(current);
+  byId("boss-detail").hidden=!editableParts;
+  for(const label of document.querySelectorAll<HTMLLabelElement>("[data-boss-part]")){
+    const part=label.dataset.bossPart as BossPart;
+    label.hidden=!editableParts?.some(rule=>rule.part===part);
+    if(oldModel!==current)byId<HTMLInputElement>(partCheckbox[part]).checked=false;
+  }
+  byId("head-break-label").textContent=current==="boss"?"角破壊":"頭部装甲破壊";
+  const largeBoss=!!editableParts&&current!=="boss";
+  zoom.min=largeBoss?String(species[current].radius*.34):current==="boss"?"3.5":"1.5";
+  zoom.max=largeBoss?String(species[current].radius*2):current==="boss"?"20":species[current].fit==="flying"?"9":"6";
   clock=0;resetView();
   modelPanel.hidden=false;
   ensurePanes();
@@ -300,7 +320,7 @@ function showUnit(u:Unit) {
 }
 function phase() {
   const d = (panes.find(p=>p.active)??panes[0])?.duration()??1;
-  return ["Attack","Hit","Death","Roar"].includes(pick.value) ? Math.min(1,clock/d) : (clock/d)%1;
+  return ["Attack","Hit","Death","Roar","Poison","Shockwave","Sweep"].includes(pick.value) ? Math.min(1,clock/d) : (clock/d)%1;
 }
 function cancelFrame() {
   if(!raf)return;

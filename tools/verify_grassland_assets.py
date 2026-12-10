@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Validate the actual browser build, rather than the source model metadata alone."""
-import json, pathlib, struct, sys
+import hashlib, json, pathlib, struct, sys
 
 root=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'dist-workspace')
+previous=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else None
+workspace=(root/"creatures").is_dir()
 catalog=json.loads(pathlib.Path("data/creature-models.json").read_text(encoding="utf-8"))
-specs=[(m["stem"],m["lods"],m["counts"],6+len(m["extraClips"])) for m in catalog.values()]
+specs=[(m["stem"],m["lods"],m["counts"],6+len(m["extraClips"]),m["tracks"]) for m in catalog.values()]
 def parse(path):
     raw=path.read_bytes(); magic,ver,length,jlen,kind=struct.unpack_from('<4sIII4s',raw)
     assert (magic,ver,length,kind)==(b'glTF',2,len(raw),b'JSON'),path
@@ -25,24 +27,40 @@ def motions(j,b):
           data(j,b,a['samplers'][ch['sampler']][k]) for k in ('input','output'))
       for a in j['animations'] for ch in a['channels']
     }
-for name,levels,counts,nclips in specs:
-    paths=[root/'preview-models'/name/(str(i)+'.glb') for i in ['highpoly',*levels]]
-    j0,b0=parse(paths[0]);original=motions(j0,b0)
+def assets(j,p):
+    for img in j['images']:
+        path=img['uri']
+        assert path.startswith('pbr-') and pathlib.Path(path).name==path,p
+        raw=(p.parent/path).read_bytes()
+        assert raw and hashlib.sha256(raw).hexdigest()[:20]==path[4:24],p
+def no_image_uri(j):
+    return {**j,"images":[{k:v for k,v in im.items() if k!="uri"} for im in j["images"]]}
+def files_unchanged(a,b):
+    assert a.read_bytes()==b.read_bytes(),(a,b)
+    j,_=parse(a)
+    for im in j["images"]:
+        files=a.parent/im["uri"],b.parent/im["uri"]
+        assert files[0].read_bytes()==files[1].read_bytes(),files
+for name,levels,counts,nclips,ntracks in specs:
+    high=root/'preview-models'/name/'highpoly.glb'
+    paths=[high]+[root/('creatures' if workspace else 'preview-models')/name/(str(i)+'.glb') for i in levels]
+    j0,b0=parse(high);original=motions(j0,b0)
+    if previous:
+        files_unchanged(high,previous/'preview-models'/name/'highpoly.glb')
     for i,(p,want) in enumerate(zip(paths,counts)):
         j,b=parse(p)
-        assert triangles(j)==want,p
-        assert len(j['animations'])==nclips,p
-        for img in j['images']:
-            path=img['uri']
-            assert path.startswith('pbr-') and pathlib.Path(path).name==path,p
-            assert (p.parent/path).stat().st_size>0,p
+        assert triangles(j)==want and len(j['animations'])==nclips,p
+        # Rigid segmented creatures animate a joint node hierarchy without a
+        # glTF skin; deformable meshes use skins. Preserve either representation.
+        assert all(len(a["channels"])==ntracks for a in j["animations"]), p
+        assert len({key[1] for key in original})>2
         assert motions(j,b)==original,p
-        if i:
-            runtime=root/'creatures'/name/(str(levels[i-1])+'.glb')
-            j,b=parse(runtime)
-            assert triangles(j)==want and motions(j,b)==original,runtime
-            for img in j['images']:
-                path=img['uri']
-                assert path.startswith('pbr-') and pathlib.Path(path).name==path,runtime
-                assert (runtime.parent/path).stat().st_size>0,runtime
-    print(name,counts,nclips,"real clips, timing/joints byte-equivalent across tiers")
+        assets(j,p)
+        if previous and i:
+            files_unchanged(p,previous/'creatures'/name/p.name)
+            old_j,old_b=parse(previous/'preview-models'/name/p.name)
+            # Geometry, UVs, skin/animation bytes and PBR materials/swatches are
+            # identical; only the previous dev-only textures may be larger.
+            assert no_image_uri(j)==no_image_uri(old_j) and b==old_b,p
+            assert not (root/'preview-models'/name/p.name).exists(),p
+    print(name,counts,nclips,"rigged clips, matching motion and PBR")

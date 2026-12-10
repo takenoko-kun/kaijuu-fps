@@ -1,0 +1,8 @@
+[
+  {"id":"mechanic","title":"Auto Mechanic Character","slug":"auto-mechanic-character","height":1.77,"sourceOrientation":0},
+  {"id":"elder","title":"Realistic Old Man","slug":"realistic-old-man","height":1.69,"sourceOrientation":0},
+  {"id":"medic","title":"Female Doctor Character","slug":"female-doctor-character","height":1.67,"sourceOrientation":0},
+  {"id":"farmer","title":"Female Farmer Character","slug":"female-farmer-character","height":1.65,"sourceOrientation":0},
+  {"id":"artisan","title":"Female Mechanic","slug":"female-mechanic","height":1.63,"sourceOrientation":0},
+  {"id":"traveller","title":"Man in Bomber Jacket","slug":"man-in-bomber-jacket","height":1.79,"sourceOrientation":0}
+]

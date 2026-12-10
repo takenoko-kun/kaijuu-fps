@@ -5,6 +5,10 @@ import {
 } from "@babylonjs/core";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { CreatureVisuals } from "./CreatureVisuals";
+import { PioneerResidentVisuals, type ResidentMotion } from "./PioneerResidentVisuals";
+
+import { PioneerBuildingVisuals } from "./PioneerBuildingVisuals";
+import { townFallbackShape } from "../world/pioneer-town.js";
 
 type Instance = { m: ArrayLike<number>; c: ArrayLike<number> };
 type Group = Record<string, Instance[]>;
@@ -34,6 +38,8 @@ export class BabylonRenderer {
   readonly engine: Engine;
   readonly scene: Scene;
   readonly creatures: CreatureVisuals;
+  private readonly residents: PioneerResidentVisuals;
+  private readonly buildings: PioneerBuildingVisuals;
   readonly weaponScene: Scene;
   private readonly camera: FreeCamera;
   private readonly weaponCamera: FreeCamera;
@@ -48,6 +54,13 @@ export class BabylonRenderer {
     this.scene = this.makeScene();
     this.scene.animationsEnabled = false; // The shared game clock scrubs creature clips.
     this.creatures = new CreatureVisuals(this.scene);
+    this.residents = new PioneerResidentVisuals(this.scene);
+    this.buildings = new PioneerBuildingVisuals(this.scene,(id,enabled)=>{
+      const prefix="town-fallback:"+id+":";
+      for(const [key,batch] of Object.entries(this.static)){
+        if(key.startsWith(prefix))batch.mesh.setEnabled(enabled&&batch.mesh.thinInstanceCount>0);
+      }
+    });
     this.weaponScene = this.makeScene();
     this.weaponScene.autoClear = false;
     this.weaponScene.autoClearDepthAndStencil = true;
@@ -143,10 +156,10 @@ export class BabylonRenderer {
     const isWeapon = store === this.weapon;
     const scene = isWeapon ? this.weaponScene : this.scene;
     for (const [key, batch] of Object.entries(store)) {
-      if (!group[key]?.length) batch.mesh.setEnabled(false);
+      if (!group[key]?.length) { batch.mesh.setEnabled(false); batch.mesh.thinInstanceCount=0; }
     }
     for (const [key, entries] of Object.entries(group)) {
-      const data = this.options.geometry[key];
+      const data = this.options.geometry[townFallbackShape(key)];
       if (!entries.length || !data) continue;
       let batch = store[key];
       let needsBuffers = false;
@@ -177,8 +190,14 @@ export class BabylonRenderer {
     }
   }
 
-  setStatic(group: Group): void { this.update(group, this.static); }
+  setStatic(group: Group): void {
+    this.update(group, this.static);
+    this.residents.sync(group);
+    this.buildings.sync(group);
+  }
   setDynamic(group: Group): void { this.update(group, this.dynamic); }
+  updateResidents(motions: ResidentMotion[], nearby: boolean): void { this.residents.update(motions, nearby); }
+  isResidentReady(id: string): boolean { return this.residents.ready(id); }
   resize(_width: number, _height: number, scale: number): void {
     this.engine.setHardwareScalingLevel(1 / Math.max(0.25, scale));
     this.engine.resize();
@@ -204,6 +223,8 @@ export class BabylonRenderer {
 
   dispose(): void {
     this.creatures.dispose();
+    this.residents.dispose();
+    this.buildings.dispose();
     this.scene.dispose();
     this.weaponScene.dispose();
     this.engine.dispose();
