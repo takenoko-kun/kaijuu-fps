@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>COLOSSUS HUNTER｜開発版</title>
+<link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="./src/game/favicon/colossus-hunter.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="./src/game/favicon/colossus-hunter-touch.png">
 <link rel="stylesheet" href="./src/workspace/workspace.css">
+<link rel="stylesheet" href="./src/workspace/weapon-production.css">
 </head>
 <body>
 <header id="topbar">
@@ -15,10 +18,14 @@
     <button type="button" id="tab-units" role="tab" aria-selected="false" aria-controls="panel-units" tabindex="-1">ユニット確認</button>
     <button type="button" id="tab-maps" role="tab" aria-selected="false" aria-controls="panel-maps" tabindex="-1">マップ確認</button>
     <button type="button" id="tab-buildings" role="tab" aria-selected="false" aria-controls="panel-buildings" tabindex="-1">建物確認</button>
+    <button type="button" id="tab-weapons" role="tab" aria-selected="false" aria-controls="panel-weapons" tabindex="-1">武器確認</button>
+    <button type="button" id="tab-debug" role="tab" aria-selected="false" aria-controls="panel-game" tabindex="-1">デバッグ</button>
   </div>
   <small>プレイ中は Esc でタブを表示</small>
 </header>
 <main>
+
+  <section id="panel-weapons" role="tabpanel" aria-labelledby="tab-weapons" hidden></section>
   <section id="panel-game" role="tabpanel" aria-labelledby="tab-game"></section>
   <section id="panel-units" role="tabpanel" aria-labelledby="tab-units" hidden></section>
   <section id="panel-maps" role="tabpanel" aria-labelledby="tab-maps" hidden></section>

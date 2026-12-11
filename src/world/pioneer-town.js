@@ -53,7 +53,10 @@ export const pioneerBuildings=[
  ['eastcabin','house',87,-66,12,9,5.3,0,1],
 ];
 // A streamed GLB can replace these fallback primitives once it is ready.
-export const pioneerBespokeBuildings=['repair','clinic','forge','market','radio','outfit'];
+export const pioneerBespokeBuildings=['repair','clinic','forge','market','radio','outfit','grain','storewest','westworker','westhouse','weststore','weststock','woodshop','rent','tailor','worker','eastrow','eastwork','eastyard','eastinn','eastpantry','northhome','eastcabin'];
+// Civic artwork is loaded by the same static GLB system without changing the 23-building list.
+export const pioneerMonument={id:'founders-horn',label:'巨角の碑',x:0,z:-2.35,yaw:0};
+export const pioneerStaticModels=[...pioneerBespokeBuildings,pioneerMonument.id];
 export const townFallbackShape=key=>key.startsWith('town-fallback:')?key.split(':')[2]:key;
 export const pioneerResidents=[
  [-26,-6,'mechanic'],[-12,16,'elder'],[22,-10,'medic'],
@@ -85,7 +88,279 @@ export function installPioneerGeometry(GEO,MeshData,cylGeo) {
   GEO.townTin=prism([[-.5,-.5],[0,.5],[.5,-.5],[.5,-.62],[-.5,-.62]],12,3);
   GEO.townSaw=prism([[-.5,-.49],[-.25,-.35],[.24,.49],[.42,.50],[.50,-.47],[.50,-.61],[-.5,-.61]],12,3);
   GEO.townLean=prism([[-.5,.46],[.5,-.36],[.5,-.51],[-.5,.31]],12,3);
+  // The supply shed has a shallow, single sloping roof and side walls filled to the same pitch.
+  GEO.townSupplyRoof=prism([[-.5,-.5],[.5,.5],[.5,.37],[-.5,-.63]],12,3);
+  GEO.townSupplyWall=prism([[-.5,.365],[.5,.5],[.5,-.5],[-.5,-.5]],3,3);
+  // Local positions match the carpenter's bent saltbox silhouette and front glazing.
+  // Local vertices match the raised cargo apron, not the default shed plinth.
+  GEO.townCargoRamp=prism([[4.66,.325],[6.50,.017],[6.50,-.061],[4.66,.247]],3,3);
+  // The inn's bent front gable remains recognizable at the distance cutoff.
+  const innShape=[[-6.86,3.59],[-4.67,7.42],[-4.40,7.53],[-3.48,6.77],[-1.55,5.62],[.45,4.76],[3.16,3.96],[6.93,3.34]];
+  const innRoof=new MeshData(),innWall=new MeshData();
+  for(let i=0;i<innShape.length-1;i++){
+    const [a,b]=innShape[i],[c,d]=innShape[i+1];
+    const p=[a,b,-5.06],q=[c,d,-5.06],r=[c,d,4.66],s=[a,b,4.66];
+    const down=a=>[a[0],a[1]-.135,a[2]];
+    quad(innRoof,p,s,r,q,12);quad(innRoof,down(p),down(q),down(r),down(s),3);
+    for(const [x,y] of [[p,q],[s,r]])quad(innRoof,x,y,down(y),down(x),3);
+    // Through the vestibule below this wall. Do not block the open arch.
+    if(c<=-1.55||a<2.17){
+      const z=4.38,lb=c<=-1.55?.18:3.48;
+      const u=Math.min(c,2.17),line=b+(d-b)*(u-a)/(c-a);
+      if(u>a&&line-.19>lb)
+        quad(innWall,[a,lb,z],[u,lb,z],[u,line-.19,z],[a,b-.19,z],3);
+    }
+  }
+  GEO.townEastInnRoof=innRoof.finish();GEO.townEastInnGable=innWall.finish();
+  const bedSign=new MeshData();
+  const bar=(a,b,c,d,t)=>quad(bedSign,[a,b,0],[c,b,0],[c,d,0],[a,d,0],t,[1,1,1]);
+  bar(-.51,-.33,-.44,.15,3);bar(.44,-.33,.51,.15,3);bar(-.44,-.28,.44,-.11,3);bar(-.38,-.105,.39,-.031,3);
+  for(let i=0;i<9;i++){
+    const point=(t,j)=>{let a=(.47+1.53*t)*Math.PI;return [.048+.16*Math.cos(a)+(j?.117*Math.sin(Math.PI*t):0),.247+.16*Math.sin(a),0];};
+    quad(bedSign,point(i/9,0),point((i+1)/9,0),point((i+1)/9,1),point(i/9,1),3,[1,1,1]);
+  }
+  GEO.townInnBedSign=bedSign.finish();
+  // Distinct bakery/grocery roofline even while using the lightweight far geometry.
+  const pantryRoof=new MeshData(),pantryTeeth=new MeshData(),pantryJar=new MeshData();
+  const pantrySlab=(m,a,b,c,d,tile=12)=>{
+    const down=p=>[p[0],p[1]-.13,p[2]];
+    quad(m,a,d,c,b,tile);quad(m,down(a),down(b),down(c),down(d),3);
+    for(const [p,q] of [[a,b],[b,c],[c,d],[d,a]])quad(m,p,q,down(q),down(p),3);
+  };
+  for(const [z,y,Z,Y] of [[-5.34,3.84,-3.64,4.48],[-3.64,4.48,5.05,3.578]])
+    pantrySlab(pantryRoof,[-6.91,y,z],[6.91,y,z],[6.91,Y,Z],[-6.91,Y,Z]);
+  for(const [a,y,b,h] of [[-5.25,4.063,-3.39,5.276],[-3.39,5.276,-.99,3.968]])
+    pantrySlab(pantryRoof,[a,y,2.02],[b,h,2.02],[b,h,5.125],[a,y,5.125]);
+  for(const [a,b,h] of [[-1.78,.89,5.57],[.93,3.57,5.41],[3.62,6.18,5.24]]){
+    const l=h-.76,z=-.365,Z=-3.64;
+    pantrySlab(pantryRoof,[a-.11,l+.095,Z],[b+.13,h+.105,Z],[b+.13,h+.105,z],[a-.11,l+.095,z]);
+    quad(pantryTeeth,[a,4.05,z],[b,4.05,z],[b,h,z],[a,l,z],3);
+    quad(pantryTeeth,[b,4.05,Z],[a,4.05,Z],[a,l,Z],[b,h,Z],3);
+    quad(pantryTeeth,[b,4.05,z],[b,4.05,Z],[b,h,Z],[b,h,z],3);
+    quad(pantryTeeth,[a,4.05,Z],[a,4.05,z],[a,l,z],[a,l,Z],3);
+  }
+  const jarOutline=[[-.28,-.41],[.28,-.41],[.406,-.13],[.369,.25],[.22,.50],[.22,.61],[-.22,.61],[-.22,.50],[-.369,.25],[-.406,-.13]];
+  const uv=[[.5,.5],[0,0],[1,0]];
+  for(let i=0;i<jarOutline.length;i++){
+    const a=[...jarOutline[i],0], b=[...jarOutline[(i+1)%jarOutline.length],0];
+    pantryJar.tri([0,0,0],a,b,3,uv);pantryJar.tri([0,0,0],b,a,3,uv);
+  }
+  for(const q of [-1,1])quad(pantryJar,[.36*q,.37,.01],[.58*q,.34,.01],[.56*q,.09,.01],[.49*q,.11,.01],3);
+  GEO.townPantryRoof=pantryRoof.finish();GEO.townPantryTeeth=pantryTeeth.finish();GEO.townPantryJar=pantryJar.finish();
+  // North Street family home: a tall left gable and low cedar wing.
+  const northRoof=new MeshData(),northWalls=new MeshData();
+  for(const [a,y,b,h,l,r] of [
+    [-6.37,3.694,-3.204,7.571,-4.47,3.987],[-3.204,7.571,.98,3.694,-4.47,3.987],
+    [-.82,4.361,5.566,2.991,-4.49,3.723],[-.114,3.941,2.247,3.421,2.80,4.451],
+    [4.91,3.132,6.548,2.473,-4.36,3.704]
+  ]) pantrySlab(northRoof,[a,y,l],[b,h,l],[b,h,r],[a,y,r]);
+  for(const z of [-4.25,3.535]){
+    const a=[-6.095,3.473,z],b=[-6.095,3.878,z],c=[-3.20,7.458,z],d=[-.036,3.818,z],e=[-.036,3.473,z];
+    quad(northWalls,a,b,d,e,3);
+    northWalls.tri(b,c,d,3,[[0,0],[.5,1],[1,0]]);
+    northWalls.tri(d,c,b,3,[[1,0],[.5,1],[0,0]]);
+  }
+  GEO.townNorthRoof=northRoof.finish();GEO.townNorthWalls=northWalls.finish();
+
+
+  // Short stone cabin: retain the exact hipped outline and the doorway canopy at a distance.
+  const cabinRoof=new MeshData(),cabinCanopy=new MeshData();
+  const ca=[-6.10,3.51,3.46],cb=[6.10,3.51,3.46],cc=[6.10,3.51,-4.57],cd=[-6.10,3.51,-4.57],
+        cl=[-3.46,5.39,-.56],cr=[3.48,5.39,-.56];
+  pantrySlab(cabinRoof,ca,cb,cr,cl);pantrySlab(cabinRoof,cc,cd,cl,cr);
+  cabinRoof.tri(cb,cc,cr,12,[[0,0],[1,0],[.5,1]]);
+  cabinRoof.tri(cd,ca,cl,12,[[0,0],[1,0],[.5,1]]);
+  pantrySlab(cabinCanopy,[-.338,3.203,4.47],[2.873,3.203,4.47],[2.873,3.554,3.11],[-.338,3.554,3.11]);
+  GEO.townCabinRoof=cabinRoof.finish();GEO.townCabinCanopy=cabinCanopy.finish();
+
+  // Graceful geometry while the PBR landmark loads, also used by the atlas.
+  const hornBase=new MeshData(),hornArch=new MeshData(),hornSculpture=new MeshData();
+  const basePoint=(i,r,y)=>[Math.cos(P/8+i*Q/2)*r,y,Math.sin(P/8+i*Q/2)*r];
+  for(const [a,b,B,A] of [[-.045,4.07,4.07,.10],[.10,4.07,3.94,.14],[.14,3.94,3.86,.23],
+    [.23,3.86,3.52,.63],[.63,3.52,3.52,.647]]){
+    for(let i=0;i<8;i++)quad(hornBase,basePoint(i,b,a),basePoint(i+1,b,a),basePoint(i+1,B,A),basePoint(i,B,A),3);
+  }
+  for(let i=0;i<8;i++)hornBase.tri([0,.647,0],basePoint(i+1,3.52,.647),basePoint(i,3.52,.647),3,[[.5,.5],[0,0],[1,0]]);
+  const ring=(a,r,z)=>[r*Math.cos(a),3.15+r*Math.sin(a),z];
+  for(let i=0;i<18;i++){
+    const a=(110+320*i/18)*P/180,b=(110+320*(i+1)/18)*P/180;
+    quad(hornArch,ring(a,2.475,-.45),ring(b,2.475,-.45),ring(b,2.736,-.45),ring(a,2.736,-.45),3);
+    quad(hornArch,ring(a,2.736,-.77),ring(b,2.736,-.77),ring(b,2.475,-.77),ring(a,2.475,-.77),3);
+    for(const r of [2.475,2.736])quad(hornArch,ring(a,r,-.45),ring(b,r,-.45),ring(b,r,-.77),ring(a,r,-.77),3);
+  }
+  const stem=(nodes)=>{
+    const faces=9,at=(row,edge)=>{
+      const [x,y,z,rx,rz]=nodes[row];
+      const lo=nodes[Math.max(0,row-1)],hi=nodes[Math.min(nodes.length-1,row+1)];
+      const len=Math.hypot(hi[0]-lo[0],hi[1]-lo[1]),theta=edge*2*P/faces,r=rx*Math.cos(theta)/len;
+      return [x-(hi[1]-lo[1])*r,y+(hi[0]-lo[0])*r,z+rz*Math.sin(theta)];
+    };
+    for(let r=0;r<nodes.length-1;r++)for(let j=0;j<faces;j++)
+      quad(hornSculpture,at(r,j),at(r,j+1),at(r+1,j+1),at(r+1,j),3,j%4===1?[.65,.65,.65]:[1,1,1]);
+  };
+  stem([[-.58,.70,.22,1.21,.83],[-.61,1.35,.28,1.37,1.01],[-.40,2.18,.22,1.10,.90],
+    [.10,3.05,.17,.80,.67],[.88,3.85,.08,.60,.52],[1.57,4.83,-.04,.45,.37],
+    [2.18,5.87,-.08,.34,.27],[2.59,6.44,-.11,.23,.205],[2.65,6.84,-.12,.15,.13],
+    [2.47,7.14,-.15,.095,.081],[2.06,7.16,-.12,.016,.014]]);
+  stem([[2.38,6.07,-.08,.295,.252],[2.78,6.49,-.07,.23,.195],
+    [3.23,6.65,-.04,.15,.12],[3.55,6.93,-.03,.10,.079],[3.66,7.18,-.02,.014,.011]]);
+  stem([[-1.05,1.20,.19,.80,.63],[-1.48,2.08,.16,.60,.47],[-1.58,2.91,.09,.40,.28],
+    [-1.39,3.63,.05,.22,.17],[-.98,4.17,.04,.016,.013]]);
+  GEO.pioneerHornBase=hornBase.finish();GEO.pioneerHornArch=hornArch.finish();GEO.pioneerHornSculpture=hornSculpture.finish();
+
+  const joineryRoof=new MeshData(),joineryGable=new MeshData();
+  const joineryProfile=[[-6.35,4.18],[-4.38,7.20],[-3.09,5.87],[-1.56,4.77],[.15,4.07],[3.20,3.51],[6.25,2.96]];
+  for(let i=1;i<joineryProfile.length;i++){
+    const [u,y]=joineryProfile[i-1],[v,b]=joineryProfile[i];
+    const A=[u,y,-5.31],B=[v,b,-5.31],C=[v,b,5.38],D=[u,y,5.38];
+    const down=p=>[p[0],p[1]-.132,p[2]];
+    quad(joineryRoof,A,D,C,B,12);
+    quad(joineryRoof,down(A),down(B),down(C),down(D),3);
+    for(const [p,q] of [[A,B],[D,C]])quad(joineryRoof,p,q,down(q),down(p),3);
+  }
+  for(const z of [-5.028,5.028]){
+    for(const [[u,y],[v,h]] of [
+      [[-5.88,4.90],[-4.38,7.02]],
+      [[-4.38,7.02],[-3.09,5.69]],
+      [[-3.09,5.69],[-1.64,4.647]]
+    ]){
+      const a=[u,3.68,z],b=[v,3.68,z],c=[v,h,z],d=[u,y,z];
+      if(z>0)quad(joineryGable,a,b,c,d,3);else quad(joineryGable,d,c,b,a,3);
+    }
+  }
+  GEO.townJoineryRoof=joineryRoof.finish();GEO.townJoineryGable=joineryGable.finish();
+  // Coherent long standing-seam gable + porch awning and gallery silhouette.
+  const rentRoof=new MeshData(),rentGallery=new MeshData();
+  const rentalPanel=(mesh,u,v,z0,y0,z1,y1,m)=>{
+    const a=[u,y0,z0],b=[v,y0,z0],c=[v,y1,z1],d=[u,y1,z1];
+    const [aa,bb,cc,dd]=[a,b,c,d].map(p=>[p[0],p[1]-.112,p[2]]);
+    quad(mesh,a,d,c,b,m);quad(mesh,aa,bb,cc,dd,3);
+    for(const [p,q,r,s] of [[a,b,bb,aa],[a,aa,dd,d],[b,c,cc,bb],[d,dd,cc,c]])quad(mesh,p,q,r,s,3);
+  };
+  rentalPanel(rentRoof,-7.42,7.46,-5.45,6.20,-.31,8.42,12);
+  rentalPanel(rentRoof,-7.42,7.46,-.31,8.42,5.55,6.20,12);
+  rentalPanel(rentRoof,-7.19,5.84,1.69,3.15,5.21,2.72,12);
+  for(const u of [-7.06,7.07]){
+    const p=[u,6.10,-5.13],q=[u,6.10,1.85],r=[u,7.49,1.85],s=[u,8.27,-.31];
+    if(u<0)quad(rentRoof,p,q,r,s,3);else quad(rentRoof,s,r,q,p,3);
+  }
+  rentalPanel(rentGallery,-7.13,5.88,1.78,3.27,4.67,3.27,3);
+  rentalPanel(rentGallery,5.927,7.113,1.84,3.27,4.98,.16,3);
+  for(const [z,y,u,v] of [[4.55,4.31,-7.01,5.74],[4.55,3.45,-7.01,5.74]]){
+    const a=[u,y-.046,z],b=[v,y-.046,z],c=[v,y+.046,z],d=[u,y+.046,z];
+    quad(rentGallery,a,b,c,d,3);quad(rentGallery,d,c,b,a,3);
+  }
+  for(let i=0;i<17;i++){
+    const x=-6.88+i*.77,z=4.56;
+    const p=[x,3.44,z],q=[x+.065,3.44,z],r=[x+.065,4.30,z],s=[x,4.30,z];
+    quad(rentGallery,p,q,r,s,3);quad(rentGallery,s,r,q,p,3);
+  }
+  for(const x of [5.93,7.11]){
+    const p=[x,1.05,4.98],q=[x,4.22,1.84],r=[x,4.33,1.84],s=[x,1.16,4.98];
+    quad(rentGallery,p,q,r,s,3);quad(rentGallery,s,r,q,p,3);
+  }
+  GEO.townRentRoof=rentRoof.finish();GEO.townRentGallery=rentGallery.finish();
+  // Close-ups use the actual GLB; the inexpensive silhouettes remain identifiable
+  // while loading or when towns are seen from farther away.
+  const tailorRoof=new MeshData(),tailorBay=new MeshData(),tailorAwning=new MeshData(),tailorSign=new MeshData();
+  const roofSlab=(m,a,b,c,d,mat)=>{
+    const [aa,bb,cc,dd]=[a,b,c,d].map(p=>[p[0],p[1]-.117,p[2]]);
+    quad(m,a,d,c,b,mat);quad(m,aa,bb,cc,dd,3);
+    for(const [q,r,s,t] of [[a,b,bb,aa],[b,c,cc,bb],[c,d,dd,cc],[d,a,aa,dd]])quad(m,q,r,s,t,3);
+  };
+  for(const [z,y,Z,Y] of [[-5.17,4.8,-.97,7.06],[-.97,7.06,3.88,4.8]])
+    roofSlab(tailorRoof,[-7.09,y,z],[7.09,y,z],[7.09,Y,Z],[-7.09,Y,Z],12);
+  for(const [x,y,X,Y] of [[-2.30,4.87,.02,7.65],[.02,7.65,2.34,4.87]]){
+    roofSlab(tailorRoof,[x,y-.62,-.978],[X,Y-.62,-.978],[X,Y,2.062],[x,y,2.062],12);
+    roofSlab(tailorRoof,[x,y,2.062],[X,Y,2.062],[X,Y,4.33],[x,y,4.33],12);
+  }
+  const bay=[[-6.69,2.80],[-6.69,3.76],[-6.08,4.55],[-2.12,4.55],[-1.54,3.81],[-1.54,2.8]];
+  for(let i=0;i<bay.length-1;i++){
+    const [u,z]=bay[i],[v,w]=bay[i+1];
+    quad(tailorBay,[u,0,z],[v,0,w],[v,1.21,w],[u,1.21,z],3);
+    quad(tailorBay,[u,3.80,z],[v,3.80,w],[v,3.99,w],[u,3.99,z],3);
+    tailorBay.tri([u,3.99,z],[v,3.99,w],[-4.12,4.46,3.274],12,[[0,0],[1,0],[.5,1]]);
+  }
+  quad(tailorAwning,[1.66,4.14,3.04],[6.40,4.14,3.04],[6.40,3.52,4.29],[1.66,3.52,4.29],15);
+  for(let i=0;i<10;i++){
+    const a=1.66+i*.474,b=a+.237,c=b+.237;
+    quad(tailorAwning,[a,3.52,4.293],[b,3.52,4.293],[b,3.28,4.31],[a,3.40,4.31],15);
+    quad(tailorAwning,[b,3.52,4.293],[c,3.52,4.293],[c,3.40,4.31],[b,3.28,4.31],15);
+  }
+  for(const k of [-1,1]){
+    const v=(x,y)=>[k*x,y,4.70];
+    const a=v(-.11,4.48),b=v(.10,4.43),c=v(.73,3.77),d=v(.42,3.92);
+    quad(tailorSign,a,b,c,d,3);quad(tailorSign,d,c,b,a,3);
+    for(let i=0;i<8;i++){
+      const a=i*2*P/8,b=(i+1)*2*P/8;
+      const pt=(t,R)=>v(.66+R*Math.cos(t),4.90+R*Math.sin(t));
+      quad(tailorSign,pt(a,.27),pt(b,.27),pt(b,.19),pt(a,.19),3);
+    }
+  }
+  GEO.townTailorRoof=tailorRoof.finish();GEO.townTailorBay=tailorBay.finish();
+  GEO.townTailorAwning=tailorAwning.finish();GEO.townTailorSign=tailorSign.finish();
+  // Market Lane Home: steep green cedar front gable, low cross-wing and stoop.
+  // Identity remains legible when the dedicated model hasn't loaded yet.
+  const marketHomeRoof=new MeshData(),marketHomeGables=new MeshData();
+  for(const [x,y,X,Y] of [[-7.30,4.51,-3.68,8.79],[-3.68,8.79,-.145,4.515]])
+    roofSlab(marketHomeRoof,[x,y,-5.02],[X,Y,-5.02],[X,Y,3.884],[x,y,3.884],12);
+  for(const [z,y,Z,Y] of [[-4.96,3.951,-.24,5.84],[-.24,5.84,3.74,4.009]])
+    roofSlab(marketHomeRoof,[-1.05,y,z],[7.125,y,z],[7.125,Y,Z],[-1.05,Y,Z],12);
+  roofSlab(marketHomeRoof,[-1.02,3.97,3.36],[3.08,3.97,3.36],[3.08,3.22,5.4],[-1.02,3.22,5.4],12);
+  for(const v of [-4.75,3.68]){
+    const a=[-6.925,4.46,v],b=[-3.685,8.595,v],c=[-.50,4.46,v];
+    marketHomeGables.tri(...(v>0?[a,c,b]:[a,b,c]),3,[[0,1],[1,1],[.5,0]]);
+  }
+  marketHomeGables.tri([6.86,3.98,-4.72],[6.86,5.72,-.24],[6.86,3.98,3.67],3,[[0,1],[.5,0],[1,1]]);
+  GEO.townMarketHomeRoof=marketHomeRoof.finish();GEO.townMarketHomeGables=marketHomeGables.finish();
+  // East edge home: broad saltbox roof, shorter striped-metal service annex.
+  const edgeRoof=new MeshData(),edgeWalls=new MeshData();
+  for(const [z,y,Z,Y] of [[-5.94,4.82,-3.73,7.15],[-3.73,7.15,5.43,3.40]])
+    roofSlab(edgeRoof,[-4.32,y,z],[6.38,y,z],[6.38,Y,Z],[-4.32,Y,Z],12);
+  roofSlab(edgeRoof,[-6.55,4.61,-4.69],[-3.89,4.61,-4.69],[-3.89,3.19,2.205],[-6.55,3.19,2.205],12);
+  for(const x of [-3.98,6.075])for(const [z,y,Z,Y] of [[-5.55,4.91,-3.72,7.02],[-3.72,7.02,2.92,4.36]]){
+    const a=[x,4.33,z],b=[x,4.33,Z],c=[x,Y,Z],d=[x,y,z];
+    quad(edgeWalls,...(x>0?[a,d,c,b]:[a,b,c,d]),3);
+  }
+  GEO.townEdgeHomeRoof=edgeRoof.finish();GEO.townEdgeHomeWalls=edgeWalls.finish();
+  const edgeWorkRoof=new MeshData(),edgeWorkClerestory=new MeshData();
+  for(const [z,y,Z,Y] of [[-5.24,3.665,-2.17,4.601],[-2.17,4.601,5.28,3.469]])
+    roofSlab(edgeWorkRoof,[-6.66,y,z],[6.65,y,z],[6.65,Y,Z],[-6.66,Y,Z],12);
+  roofSlab(edgeWorkClerestory,[-6.69,4.659,-5.253],[1.307,4.659,-5.253],[1.307,5.636,-1.947],[-6.69,5.636,-1.947],12);
+  quad(edgeWorkClerestory,[-6.383,4.47,-2.19],[-6.383,5.55,-2.19],[1.105,5.55,-2.19],[1.105,4.47,-2.19],3);
+  for(const x of [-6.383,1.105]){
+    const a=[x,4.591,-5.09],b=[x,5.60,-2.19],c=[x,4.476,-2.19],d=[x,3.74,-5.09];
+    quad(edgeWorkClerestory,...(x>0?[a,b,c,d]:[d,c,b,a]),3);
+  }
+  GEO.townEastWorkRoof=edgeWorkRoof.finish();GEO.townEastWorkClerestory=edgeWorkClerestory.finish();
   GEO.townForgeWall=prism([[-.5,.5],[.5,-.5],[-.5,-.5]],3,3);
+  // The mechanics' home keeps its long descending left roof at distance;
+  // these low-poly forms do not require the streamed dedicated GLB.
+  const houseRoof=new MeshData(),houseGable=new MeshData();
+  const houseY=(x,z)=>{
+    const l=Math.max(0,-.64-x)/5.15;
+    const low=5.73-l*2.36,high=7.50-l*2.76;
+    return low+(high-low)*Math.max(0,1-Math.abs(z+.39)/(z>=-.39?5.06:4.31));
+  };
+  for(const [u,v] of [[-6.19,-.64],[-.64,6.23]])for(const [a,b] of [[-4.72,-.39],[-.39,4.65]]){
+    const A=[u,houseY(u,a),a],B=[v,houseY(v,a),a],C=[v,houseY(v,b),b],D=[u,houseY(u,b),b];
+    quad(houseRoof,A,D,C,B,12);
+    const down=p=>[p[0],p[1]-.14,p[2]];
+    quad(houseRoof,down(A),down(B),down(C),down(D),3);
+    for(const [p,q] of [[A,B],[B,C],[C,D],[D,A]])quad(houseRoof,p,q,down(q),down(p),3);
+  }
+  for(const [z,sgn] of [[-4.25,-1],[3.13,1]]){
+    const a=[-5.78,3.13,z],b=[-.64,3.13,z],c=[-.64,houseY(-.64,z)-.12,z],d=[-5.78,houseY(-5.78,z)-.12,z];
+    if(sgn>0)quad(houseGable,a,b,c,d,3);else quad(houseGable,d,c,b,a,3);
+  }
+  for(const u of [-5.78,5.78]){
+    const z=u<0?3.14:4.12;
+    for(const [a,b] of [[-4.25,-.39],[-.39,z]]){
+      const p=[u,3.13,a],q=[u,3.13,b],r=[u,houseY(u,b)-.12,b],s=[u,houseY(u,a)-.12,a];
+      if(u>0)quad(houseGable,p,s,r,q,3);else quad(houseGable,q,r,s,p,3);
+    }
+  }
+  GEO.townWorkerRoof=houseRoof.finish();GEO.townWorkerGable=houseGable.finish();
   const cloth=new MeshData();
   const pt=(i,j)=>{const u=i/12,v=j/6;return [u-.5,.38-v*.65-.12*Math.sin(v*P)+.06*Math.cos(u*3*P)*Math.sin(v*P),v-.5];};
   for(let i=0;i<12;i++)for(let j=0;j<6;j++){
@@ -267,13 +542,13 @@ export function buildPioneerTown({home,heightAt,add,seg,solidBox}){
     const collide=(u,v,w,l,b,h)=>{
       const [a,d]=map(u,v);box(a,d,Math.abs(cs)*w+Math.abs(sn)*l,Math.abs(cs)*l+Math.abs(sn)*w,y+b,h,{structure:id});
     };
-    const isClinic=kind==='clinic',isGarage=kind==='garage',isForge=kind==='forge',isMarket=kind==='market',isRadio=id==='radio',isOutfit=id==='outfit',
+    const isClinic=kind==='clinic',isGarage=kind==='garage',isForge=kind==='forge',isMarket=kind==='market',isRadio=id==='radio',isOutfit=id==='outfit',isGrain=id==='grain',isWestStore=id==='storewest',isWestWorker=id==='westworker',isWestHouse=id==='westhouse',isWestSupply=id==='weststore',isWestStock=id==='weststock',isWoodshop=id==='woodshop',isRent=id==='rent',isTailor=id==='tailor',isMarketHome=id==='worker',isEastHome=id==='eastrow',isEastWork=id==='eastwork',isEastYard=id==='eastyard',isEastInn=id==='eastinn',isEastPantry=id==='eastpantry',isNorthHome=id==='northhome',isEastCabin=id==='eastcabin',
       timber=kind==='shed'||kind==='house'||kind==='store';
     const wall=tones[pal];
     const roof=roofs[pal];
     const plinth=timber?.53:.95;
     if(isGarage)part('concrete',0,.017,0,w+.25,.077,l+.46,0x828278);
-    else if(!isClinic&&!isForge&&!isMarket&&!isRadio&&!isOutfit)part('concrete',0,plinth*.45-.03,0,w+.28,plinth+.16,l+.26,palette.stoneShade);
+    else if(!isClinic&&!isForge&&!isMarket&&!isRadio&&!isOutfit&&!isGrain&&!isWestStore&&!isWestWorker&&!isWestHouse&&!isWestSupply&&!isWestStock&&!isWoodshop&&!isRent&&!isTailor&&!isMarketHome&&!isEastHome&&!isEastWork&&!isEastYard&&!isEastInn&&!isEastPantry&&!isNorthHome&&!isEastCabin)part('concrete',0,plinth*.45-.03,0,w+.28,plinth+.16,l+.26,palette.stoneShade);
     if(isGarage){
       // Repair shop reference: left gabled hangar with a raised shutter, right
       // plaster office with lean-to. Collision data matches the model interior.
@@ -539,6 +814,754 @@ export function buildPioneerTown({home,heightAt,add,seg,solidBox}){
       }
       for(let i=0;i<4;i++)part('wood',2.66+i*.62,1.73,4.60,.48,.48,.76,0xbea887,0,0,0,true);
       part('column',.82,7.36,-2.01,.35,1.45,.35,0x463a2f,0,0,0,true);
+    }else if(isGrain){
+      // Raised, dry grain store. The existing legacy deck predicate owns the
+      // shallow steps under the visual ramp, not the loaded GLB.
+      const deck=(u,v,w,l,top)=>{
+        const [a,d]=map(u,v);
+        box(a,d,w,l,y+top-.14,.14,{structure:id,deck:true});
+      };
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('wood',0,.81,.53,11.68,.22,10.22,0x785b46);
+      deck(0,.53,11.68,10.22,.92);
+      for(let i=0;i<7;i++){
+        const z2=7.895-(i+.5)*.329,hh=.104+i*.131;
+        deck(.23,z2,3.54,.35,hh);
+        part('wood',.23,hh-.077,z2,3.54,.154,.337,0x81664e,0,0,0,i%2===1);
+      }
+      for(const [u,v] of [[-5.26,-3.92],[5.26,-3.92],[-5.26,.01],[5.26,.01],[-5.26,5.29],[5.26,5.29]]){
+        part('concrete',u,.359,v,.96,.74,.93,0x9d8870);
+        collide(u,v,.91,.90,0,.74);
+      }
+      for(const u of [-5.47,5.47]){
+        part('wood',u,2.86,-.13,.38,3.89,8.56,0x826a54);
+        collide(u,-.13,.40,8.62,.89,4.1);
+        part('wood',u,3.64,5.37,.31,5.55,.33,0x645140);
+        collide(u,5.37,.36,.39,.90,5.48);
+        for(const v of [-2.2,.70,2.88])part('wood',u,2.81,v,.28,3.86,.29,0x665141,0,0,0,true);
+      }
+      part('wood',0,2.87,-4.38,11.08,3.90,.28,0x74604f);
+      collide(0,-4.38,11.12,.34,.88,4.15);
+      for(const [u,a] of [[-3.71,3.79],[3.91,3.42]]){
+        part('wood',u,2.82,4.11,a,3.79,.31,0x80664e);
+        collide(u,4.11,a,.38,.89,4.05);
+      }
+      part('townForgeWall',0,6.27,4.14,.21,2.90,11.30,0x665141,Q);
+      part('townTin',0,6.39,-.13,9.60,3.12,12.97,0x4e5460,Q);
+      part('wood',0,8.015,-.20,1.11,.60,7.96,0x6a5241);
+      part('townTin',0,8.50,-.20,8.33,.53,1.62,0x555964,Q);
+      part('townLean',0,4.71,4.89,12.34,.61,2.21,0x525662);
+      part('wood',3.50,2.60,4.36,2.72,3.35,.22,0x947555);
+      collide(3.50,4.36,2.72,.27,.92,3.38);
+      for(const [u,v,a,l2] of [[-3.09,2.48,1.95,2.20],[3.11,2.48,1.95,2.20],[-4.14,4.78,1.39,.79]]){
+        part('wood',u,1.14,v,a,.41,l2,0x967451,0,0,0,true);
+        collide(u,v,a,l2,.93,v>4?.32:1.27);
+      }
+      for(const u of [-3.09,3.11])for(let j=0;j<3;j++)
+        part('wood',u,1.22+j*.29,2.41-.10*j,1.76-j*.14,.34,1.87-j*.12,0xb8a37b,0,0,0,true);
+      part('wood',0,6.05,4.365,1.68,1.74,.12,0x6c5645);
+      for(const u of [-.27,0,.27])part('wood',u,6.03,4.45,.09,.86,.10,0xd3ad5f,0,0,-u, true);
+    }else if(isWestStore){
+      // +Z faces the street at yaw +90°. The right entrance is independent
+      // of the left trade counter; no gameplay/shop interactions change.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      const wallSpan=(a,b,c,d)=>{
+        const u=(a+b)/2,v=(c+d)/2,sx=b-a,sz=d-c;
+        part('concrete',u,.485,v,sx,.99,sz,0x8a8074);
+        part('concrete',u,2.80,v,sx,3.74,sz,0xc3b18f);
+        collide(u,v,sx,sz,-.05,4.72);
+      };
+      const deck=(u,v,w,l,top)=>{
+        const [a,d]=map(u,v);
+        box(a,d,l,w,y+top-.115,.115,{structure:id,deck:true});
+      };
+      wallSpan(-6.98,-6.53,-5.96,5.81);wallSpan(6.53,6.98,-5.96,5.81);
+      wallSpan(-6.53,6.53,-5.95,-5.46);
+      wallSpan(-6.53,-5.80,5.26,5.82);wallSpan(1.25,2.27,5.22,5.82);wallSpan(5.19,6.53,5.22,5.82);
+      part('concrete',-.12,.020,.23,13.20,.106,11.60,0x958570);deck(-.12,.23,13.20,11.60,.073);
+      part('concrete',3.74,.055,5.63,2.92,.11,1.16,0xa2917b,0,0,0,true);deck(3.74,5.63,2.92,1.16,.110);
+      part('concrete',4.46,1.83,1.38,4.12,3.60,.25,0xab987b);collide(4.46,1.38,4.12,.25,0,3.63);
+      part('wood',1.72,1.85,3.18,.24,3.63,3.91,0x605045);collide(1.72,3.18,.24,3.91,0,3.63);
+      part('concrete',-.22,4.21,5.50,12.65,.91,.54,0xbdab89);
+      part('wood',-.19,4.58,5.81,13.07,.29,.36,0x573e2e);
+      part('townTin',0,5.80,-.19,12.64,2.39,14.72,0x52606d,Q);
+      part('wood',0,7.05,-.57,14.9,.16,.34,0x6e777d);
+      part('concrete',-4.85,7.00,-1.83,1.22,2.74,1.15,0x837e73);
+      part('metal',-4.85,8.72,-1.83,1.26,.44,1.17,0x514d44);
+      part('wood',.84,4.36,6.58,8.52,1.22,.22,0x34566e);
+      part('metal',-.34,3.72,6.19,12.4,.10,1.32,0x446782,0,.255);
+      part('wood',-2.27,.62,5.31,6.96,1.21,.75,0x755437);
+      part('wood',-2.27,1.22,5.36,7.06,.15,.88,0x906445);
+      collide(-2.27,5.36,7.06,.88,0,1.29);
+      part('wood',-2.31,1.78,3.14,6.97,3.54,.23,0x5a4839);
+      collide(-2.31,3.62,7.08,.89,0,3.59);
+      for(const u of [-6.55,-5.78,1.29,2.28,5.18,6.55]){
+        part('wood',u,2.52,5.76,.21,3.59,.27,0x5c4734,0,0,0,true);
+      }
+      for(const u of [-7.02,7.02])for(const v of [-3,.99]){
+        part('wood',u,2.68,v,.22,1.64,1.30,0x7b5c44,0,0,0,true);
+        for(const dy of [-.53,.53])part('metal',u+Math.sign(u)*.12,2.68+dy,v,.051,.09,1.32,0x4e4538,0,0,0,true);
+      }
+      for(let i=0;i<16;i++)part('metal',-6.15+i*.75,3.749,6.20,.056,.058,1.31,0x567185,0,.255,0,true);
+      for(const [u,v,b,r,a,c] of [[-5.25,5.31,1.55,.44,.52,0xaf825e],[-4.67,5.31,1.63,.56,.66,0xc8b9a4],
+           [-3.99,5.31,1.59,.52,.58,0x929287],[-3.35,5.39,1.49,.37,.39,0xb68b66],
+           [-2.7,5.38,1.47,.28,.34,0x89713a],[-2.37,5.37,1.51,.27,.43,0x766132],
+           [.05,5.28,1.47,.81,.36,0xb58d57],[-1.88,3.73,3.21,.72,.33,0xaf8a57]]){
+        part('townTank',u,b,v,r,a,r*.83,c,0,0,0,true);
+      }
+      for(const b of [.23,1.28,2.10,2.99,3.53])part('wood',-2.28,b,3.62,7.08,.12,.89,0x886246,0,0,0,true);
+      part('metal',5.82,2.70,6.21,.32,.48,.28,0x806638,0,0,0,true);
+      part('glow',5.82,2.69,6.37,.17,.27,.09,0xffcb7f,0,0,0,true);
+      for(const [u,b,a,h] of [[-.89,4.37,.36,.62],[.83,4.39,.17,.62],[2.64,4.33,.58,.30]])
+        part('wood',u,b,6.706,a,h,.027,0xccb78e,0,0,0,true);
+    }else if(isWestWorker){
+      // Residence is private indoors as before. The inset porch may be
+      // approached directly without intersecting its bench or the woodpile.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      const base=(a,b,c,d)=>{
+        const u=(a+b)/2,v=(c+d)/2;
+        part('concrete',u,.39,v,b-a,.81,d-c,0x827b70);
+        part('concrete',u,1.96,v,b-a,2.40,d-c,0xb4aea0);
+        collide(u,v,b-a,d-c,-.045,3.20);
+      };
+      base(-5.78,5.78,-4.25,3.14);base(-.10,5.78,3.14,4.12);
+      part('wood',2.57,4.485,-.06,6.44,2.71,8.34,0x794539);
+      part('townWorkerGable',0,0,0,1,1,1,0x794539);
+      part('townWorkerRoof',0,0,0,1,1,1,0x516558);
+      part('townLean',-2.94,3.06,3.895,5.94,.52,1.75,0x4f6056);
+      part('concrete',-2.93,.037,3.91,5.65,.141,1.91,0x756b60);
+      const deck=(u,v,w,l,top)=>{
+        const [a,d]=map(u,v);
+        box(a,d,l,w,y+top-.116,.116,{structure:id,deck:true});
+      };
+      deck(-2.93,3.91,5.65,1.91,.1075);deck(-3.21,4.84,2.21,.46,.085);
+      for(const u of [-5.65,-.24]){
+        part('wood',u,1.65,4.44,.31,2.88,.31,0x594536);
+        part('concrete',u,.255,4.44,.48,.49,.51,0x716c62,0,0,0,true);
+        collide(u,4.44,.48,.51,0,3.04);
+      }
+      part('wood',-2.94,2.98,4.52,5.95,.19,.23,0x594536);
+      part('brick',2.39,7.52,-1.16,1.03,2.12,.91,0x7d594a);
+      part('metal',2.39,8.78,-1.16,1.15,.31,1.03,0x5f5950);
+      for(const [u,b,w,h] of [[1.18,4.63,1.17,1.22],[3.82,4.63,1.22,1.22],[2.69,1.85,3.19,1.49]]){
+        part('glass',u,b,4.23,w,h,.12,0xb99462);
+        part('wood',u,b-h*.57,4.30,w+.27,.154,.26,0xad987d,0,0,0,true);
+        for(const i of [-.39,0,.39])part('wood',u+i*w,b,4.31,.056,h,.077,0x63513e,0,0,0,true);
+      }
+      part('wood',-3.16,1.48,3.45,1.81,2.51,.20,0x785d47);
+      collide(-3.16,3.40,1.82,.27,0,2.69);
+      part('wood',-4.94,.46,4.02,1.54,.76,.86,0x845e40);
+      collide(-4.94,4.04,1.54,.84,.106,.81);
+      part('wood',-1.10,.673,3.90,1.69,.13,.59,0x9b795b);
+      for(const u of [-1.76,-.44])part('wood',u,.35,3.90,.11,.69,.53,0x6d533c,0,0,0,true);
+      collide(-1.10,3.90,1.70,.60,.103,.64);
+      part('wood',3.29,.28,4.49,2.61,.58,.71,0x84664a);
+      collide(3.29,4.49,2.61,.71,0,.63);
+      part('wood',2.57,3.14,4.15,6.46,.21,.23,0x8b715b);
+      for(const u of [-1.62,-1.31,-1.00,-.69])part('metal',u,2.455,3.32,.069,.083,.10,0x896c43,0,0,0,true);
+      part('wood',-1.06,1.85,3.42,.74,.94,.13,0x667050,0,0,0,true);
+      part('wood',-3.88,1.49,3.59,.20,2.33,.10,0xb4a081,0,0,0,true);
+      part('glow',-2.02,2.36,3.56,.16,.25,.15,0xe9b574,0,0,0,true);
+      for(let i=0;i<7;i++)part('bush',2.20+i*.35,.72,4.51,.32,.32,.26,0x708356,0,0,0,true);
+    }else if(isWestHouse){
+      // The blue cottage remains a private home. Stone tread and porch
+      // floor share legacy collision data; the actual closed door is solid.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      const body=(a,b,c,d)=>{
+        const u=(a+b)/2,v=(c+d)/2,sx=b-a,sz=d-c;
+        part('concrete',u,.274,v,sx,.573,sz,0x8e8778);
+        part('wood',u,2.237,v,sx,3.38,sz,0x7b9098);
+        collide(u,v,sx,sz,-.03,4.03);
+      };
+      body(-5.84,5.84,-4.90,3.06);body(-5.84,.32,3.06,4.81);
+      part('townHip',0,5.23,.04,12.68,2.59,10.60,0xa0654e);
+      part('metal',0,6.57,-.26,4.34,.15,.23,0x9b604b);
+      part('wood',0,3.81,5.28,12.86,.231,.25,0xbaab92);
+      part('metal',3.54,5.99,-1.88,.72,1.84,.76,0x6d7f73);
+      part('metal',3.54,7.08,-1.88,.95,.31,.97,0x59524b);
+      part('concrete',3.03,.192,4.04,5.48,.385,2.65,0xa39480);
+      part('concrete',2.83,.087,5.40,4.58,.19,.40,0xa89c85);
+      const deck=(u,v,w,l,top)=>{
+        const [a,d]=map(u,v);
+        box(a,d,l,w,y+top-.18,.18,{structure:id,deck:true});
+      };
+      deck(3.02,4.04,5.48,2.65,.3845);
+      deck(2.83,5.40,4.58,.40,.182);
+      for(const u of [.55,5.58]){
+        part('wood',u,2.13,4.88,.33,2.95,.36,0xc5b495);
+        part('concrete',u,.55,4.88,.52,.47,.54,0xa2947e,0,0,0,true);
+        collide(u,4.88,.53,.56,.32,3.50);
+      }
+      part('wood',2.98,3.76,4.91,6.21,.249,.33,0xbdae91);
+      part('wood',2.38,1.70,3.31,1.88,2.62,.22,0xc4b295);
+      collide(2.38,3.22,1.9,.31,.36,2.71);
+      // Faceted domestic bay; the separate collider sections follow the projection.
+      part('concrete',-3.19,.365,5.06,3.65,.75,.58,0x8d8676);
+      part('wood',-3.19,.99,5.13,3.78,.18,.68,0xb7a88b);
+      part('glass',-3.235,2.03,5.53,2.71,1.83,.13,0x837b67);
+      for(const [u,v,a,w] of [[-4.825,5.137,-.973,.84],[-1.615,5.137,.916,.87]]){
+        part('glass',u,2.03,v,w,1.83,.14,0x847865,a);
+        part('wood',u,1.10,v,w,.13,.18,0xbdab8f,a,0,0,true);
+      }
+      part('townLean',-3.2,3.365,5.13,3.90,.675,.96,0x758276);
+      collide(-3.235,5.165,2.73,.74,0,3.05);
+      collide(-4.75,4.99,.46,.45,0,3.05);collide(-1.63,4.99,.55,.45,0,3.05);
+      for(const u of [-4.59,-3.68,-2.79,-1.88])part('wood',u,2.03,5.625,.066,1.86,.085,0xc4b495,0,0,0,true);
+      part('wood',-3.235,2.06,5.63,2.75,.051,.091,0xc4b495,0,0,0,true);
+      for(const v of [-3.07,.37])part('glass',5.91,2.11,v,.13,1.73,1.14,0x9e8a70,0,0,0,true);
+      for(const u of [-2.75,2.27]){
+        part('glass',u,2.18,-4.965,1.30,1.62,.14,0x857a6a,0,0,0,true);
+        for(const du of [-.91,.91])part('wood',u+du,2.19,-4.985,.41,1.64,.14,0xbaaa91,0,0,0,true);
+      }
+      part('wood',4.37,.83,3.96,1.69,.133,.63,0x967659);
+      part('wood',4.37,1.14,3.68,1.68,.62,.13,0x87674b,0,0,0,true);
+      collide(4.37,3.96,1.71,.64,.38,1.07);
+      part('townTank',-.79,.394,5.00,.72,.75,.72,0x925341);
+      collide(-.79,5.00,.66,.66,0,.76);
+      part('bush',-.79,.99,5.00,.67,.52,.58,0x809166,0,0,0,true);
+      part('townTank',5.34,.51,-4.99,.78,.98,.78,0x8e6d55,0,0,0,true);
+      collide(5.34,-4.99,.77,.76,0,1.01);
+      part('glow',1.01,2.40,3.59,.19,.11,.18,0xf6c072,0,0,0,true);
+    }else if(isWestSupply){
+      // Broad loading bay, with a clear floor and genuine storage at its sides.
+      // Collision runs against its fixed racks and walls, not the GLB triangles.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townSupplyRoof',0,3.795,.11,13.46,1.25,9.69,0x565955);
+      part('concrete',0,.025,.12,12.53,.15,8.76,0x978671);
+      {
+        const [a,d]=map(0,.12);
+        box(a,d,8.76,12.53,y-.05,.15,{structure:id,deck:true});
+      }
+      for(const side of [-1,1]){
+        part('townSupplyWall',side*6.244,2.21,-.025,.205,3.61,8.61,0x807063);
+        part('concrete',side*6.225,.233,0,.35,.512,8.57,0x8f8170);
+        part('wood',side*5.05,2.126,4.24,2.46,4.16,.23,0x7e6c5e);
+        part('wood',side*3.77,2.20,4.266,.30,4.19,.32,0x72563f);
+        collide(side*6.23,0,.39,8.59,-.038,4.30);
+        collide(side*5.06,4.25,2.47,.25,-.033,4.28);
+        collide(side*3.77,4.26,.40,.42,0,4.26);
+        part('wood',side*4.68,.57,-.44,1.64,.99,6.14,0xae8766);
+        part('wood',side*4.68,1.48,-.44,1.58,.65,6.00,0xb29571);
+        collide(side*4.68,-.44,1.68,6.18,.095,2.17);
+        for(const v of [-3.45,2.56])for(const dx of [-.80,.80])
+          part('wood',side*4.68+dx,1.15,v,.14,2.18,.14,0x77593e,0,0,0,true);
+      }
+      part('wood',0,1.80,-4.28,12.56,3.64,.245,0x706053);
+      part('wood',0,4.00,4.33,12.69,.32,.35,0x6c503c);
+      part('wood',-6.43,1.77,.24,.20,.20,7.46,0x9e785a,0,.336,0);
+      collide(0,-4.24,12.59,.32,-.038,3.29);
+      for(const [u,v,sx,sz,h] of [[-2.96,3.24,1.14,1.12,.997],[3,3.30,1.14,1.12,.288],
+          [-4.22,4.64,.96,.95,.79],[3.21,-3.47,1.02,1.03,.89]]){
+        part('wood',u,h*.50,v,sx,h,sz,0x9c7657,0,0,0,true);
+        collide(u,v,sx,sz,0,h);
+      }
+      for(const [u,v,r,h] of [[-5.62,4.76,.43,1.08],[5.45,4.70,.45,1.09],[4.50,4.77,.37,.81],[-2.25,-3.33,.42,1.01]]){
+        part('townTank',u,h*.5+.05,v,r*2,h,r*2,0x84684f,0,0,0,true);
+        collide(u,v,r*1.93,r*1.93,.017,h+.096);
+      }
+      part('wood',6.13,1.02,4.66,.37,2,.17,0xa78767,0,-.28,0,true);
+      collide(6.16,4.68,.52,.67,.02,2.14);
+    }else if(isWestStock){
+      // Heavy receiving hall with a shallow loading tread and inset sorting counter.
+      // The two iron doors are visibly slid aside; stock never blocks the approach.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townTin',0,5.145,-.04,13.40,1.82,9.51,0x575b50);
+      part('townTin',.74,6.34,-.075,8.41,.50,1.42,0x626057);
+      part('wood',.74,6.165,-.09,8.03,.423,.73,0x625544);
+      part('concrete',0,.028,.235,12.79,.164,9.28,0xa0947e);
+      part('concrete',1.80,.012,4.96,4.58,.126,.37,0xa89b86);
+      const deck=(u,v,w,l,top)=>{const [a,d]=map(u,v);box(a,d,l,w,y+top-.16,.16,{structure:id,deck:true});};
+      deck(.01,.235,12.79,9.28,.11);
+      deck(1.80,4.96,4.58,.37,.075);
+      for(const side of [-1,1]){
+        part('wood',side*6.25,2.122,-.035,.284,4.08,8.73,0x797566);
+        part('concrete',side*6.25,.34,0,.343,.71,8.94,0x958579);
+        collide(side*6.245,-.01,.405,8.94,-.04,4.21);
+        for(const v of [-4.343,4.313])collide(side*6.265,v,.556,.565,0,4.38);
+      }
+      part('wood',0,2.221,-4.37,12.62,4.33,.299,0x797466);
+      collide(0,-4.37,12.6,.385,-.042,4.18);
+      for(const [u,v,sx,sz] of [[-4.56,2.98,3.54,.27],[-1.415,4.24,3.07,.35],[4.94,4.24,2.65,.35]]){
+        part('wood',u,2.11,v,sx,4.08,sz,0x747260);
+        collide(u,v,sx,sz,-.034,4.10);
+      }
+      part('wood',0,4.129,4.31,12.46,.480,.35,0x785d45);
+      for(const u of [.18,3.57]){
+        part('wood',u,2.11,4.32,.205,4.03,.35,0x79614e,0,0,0,true);
+        collide(u,4.32,.268,.38,.10,4.04);
+      }
+      for(const u of [-1.02,4.788]){
+        part('metal',u,2.00,4.55,2.26,3.71,.31,0x74634f);
+        part('metal',u,2.0,4.722,.108,4.10,.087,0x534c3e,0,0,u>0?-.462:.462,true);
+        collide(u,4.56,2.29,.35,.103,3.94);
+      }
+      part('metal',1.78,4.10,4.598,9.98,.133,.097,0x5d5243,0,0,0,true);
+      // Incline the canopy plane rather than putting a second copied shed roof here.
+      part('metal',-4.57,3.26,3.892,3.76,.129,1.82,0x66665a,0,.165,0);
+      for(const u of [-6.19,-3.006]){
+        part('wood',u,1.8,4.66,.211,2.54,.238,0x79604a,0,0,0,true);
+        collide(u,4.66,.42,.42,.105,2.99);
+      }
+      part('wood',-5.18,.551,4.13,1.97,1.01,.78,0x946e4a);
+      collide(-5.18,4.13,2.06,.88,.09,1.04);
+      for(const y of [.44,1.31,2.17])part('wood',-4.74,y,3.32,2.86,.365,.58,0xa49073,0,0,0,true);
+      collide(-4.74,3.28,2.87,.62,.10,2.48);
+      for(const [u,v,sx,sz,h,c] of [[-.62,-3,1.08,1.15,.81,0xa28766],[5.04,-1.04,1.10,1.16,.81,0xa28766],
+          [5.18,-2.05,1.21,1.13,1.32,0xa38768],[4.79,-3.16,1.81,1.20,1.26,0xb2a78e]]){
+        part('wood',u,h*.5+.07,v,sx,h,sz,c,0,0,0,true);
+        collide(u,v,sx,sz,.10,h);
+      }
+      for(const [u,v] of [[-2.715,.45],[4.05,-3.47]]){
+        part('wood',u,2.03,v,.279,3.87,.246,0x6d5544,0,0,0,true);
+        collide(u,v,.36,.36,.10,3.91);
+      }
+    }else if(isWoodshop){
+      // Left: closed mill room. Right: roofed passage, with a bench and
+      // sash racks outside its center. Preserve the path at both openings.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townJoineryRoof',0,0,0,1,1,1,0x48545f);
+      part('townJoineryGable',0,0,0,1,1,1,0x737875);
+      part('concrete',.02,.014,0,11.91,.132,9.90,0xa09280);
+      {
+        const [a,d]=map(.02,0);
+        box(a,d,11.91,9.90,y-.052,.132,{structure:id,deck:true});
+      }
+      part('concrete',-3.90,.325,0,4.28,.71,9.96,0x9c9284);
+      part('concrete',-3.86,2.172,0,4.14,3.684,9.91,0xb9aa94);
+      collide(-3.865,0,4.36,10.10,-.059,4.69);
+      for(const v of [-4.97,4.97]){
+        part('wood',-3.86,3.669,v,4.24,.189,.272,0x7c5f45);
+        for(const u of [-5.88,-1.773])part('wood',u,2.29,v,.24,3.42,.272,0x84664e);
+      }
+      part('glass',-3.80,2.104,5.16,1.609,1.612,.13,0x64777a);
+      part('wood',-3.87,1.81,-5.16,1.485,2.29,.18,0x7d6651,0,0,0,true);
+      for(const [u,b] of [[-1.621,4.46],[5.689,2.75]])for(const v of [-4.756,0,4.756]){
+        part('wood',u,b*.5+.045,v,.326,b,.324,0x7c614b);
+        part('concrete',u,.241,v,.512,.385,.487,0x8f8578,0,0,0,true);
+        collide(u,v,.517,.493,0,b+.055);
+      }
+      part('wood',5.804,.817,0,.179,1.454,9.42,0x866850);
+      collide(5.804,0,.209,9.42,0,1.55);
+      part('wood',-.963,1.094,2.241,1.17,.169,2.74,0xae835e);
+      part('wood',-.961,.66,2.24,1.139,.77,2.68,0x927054,0,0,0,true);
+      collide(-.963,2.241,1.195,2.757,.077,1.26);
+      part('wood',4.279,1.409,3.49,1.46,2.68,.22,0xa9825d,0,-.227,0);
+      collide(4.279,3.24,1.56,1.35,.078,2.78);
+      for(const [u,v,w,l,h] of [[-1.06,4.108,1.13,.823,.68],[4.87,-2.75,.916,.877,.743],[-.99,-2.34,1.16,1.15,.733]]){
+        part('wood',u,h*.5,v,w,h,l,0xa07955,0,0,0,true);
+        collide(u,v,w,l,.08,h);
+      }
+    }else if(isRent){
+      // Closed rooms and tenants' latched stair; the ground porch is an open
+      // part of the street. These deck and props follow the bespoke GLB.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townRentRoof',0,0,0,1,1,1,0x975c48);
+      part('townRentGallery',0,0,0,1,1,1,0x85634b);
+      part('concrete',0,.243,-1.64,14.14,.52,6.98,0x928575);
+      part('wood',0,3.32,-1.64,14.13,5.76,6.98,0xb29a7d);
+      part('wood',0,.095,3.50,14.33,.13,3.44,0x9c795a);
+      {
+        const [a,d]=map(0,3.5);
+        box(a,d,14.33,3.44,y-.02,.18,{structure:id,deck:true});
+      }
+      collide(0,-1.64,14.19,7.16,-.035,7.65);
+      for(const u of [-7.01,-3.72,-.43,2.86,5.74]){
+        part('wood',u,3.326,4.55,.205,6.40,.212,0x624936);
+        collide(u,4.55,.32,.33,0,6.55);
+      }
+      for(const u of [-5.52,-2.23,1.06,4.35]){
+        for(const b of [.16,3.27]){
+          part('wood',u-.446,b+1.12,1.95,1.21,2.26,.17,0x654735,0,0,0,b<1);
+          part('glass',u+.795,b+1.38,1.95,.99,1.29,.15,0x7d8270,0,0,0,b<1);
+        }
+      }
+      part('wood',-6.49,1.79,3.86,.65,.87,.156,0x4a392b);
+      part('wood',-6.49,1.80,3.96,.075,.55,.03,0xc5a775);
+      part('wood',-6.50,.423,2.44,1.10,.53,.59,0x8f724b,0,0,0,true);
+      part('wood',.05,.59,2.27,1.48,.17,.47,0x9f7958,0,0,0,true);
+      collide(6.52,3.40,1.27,3.31,0,4.22);
+      collide(-6.56,2.44,.66,.59,.16,.55);
+      collide(-5.93,2.38,.49,.48,.16,.38);
+      collide(.05,2.27,1.48,.48,.16,.53);
+    }else if(isTailor){
+      // The centre alcove is accessible. The dressed window, fabric counter,
+      // back door and walls are solid and don't introduce a new shop menu.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townTailorRoof',0,0,0,1,1,1,0x5f6872);
+      part('townTailorBay',0,0,0,1,1,1,0x526862);
+      part('townTailorAwning',0,0,0,1,1,1,0x8b5b61);
+      part('townTailorSign',0,0,0,1,1,1,0xc4a069);
+      part('concrete',0,2.37,-1.998,13.61,4.70,5.64,0xbba88d);
+      part('concrete',-4.118,2.33,1.85,5.366,4.63,2.35,0xbba88d);
+      part('concrete',4.123,2.33,1.85,5.353,4.63,2.35,0xbba88d);
+      part('wood',0,4.96,4.188,3.79,1.58,.22,0x485e55);
+      part('glass',.02,5.04,4.327,3.52,1.19,.095,0x68787c);
+      part('wood',.02,5.00,4.409,.13,1.35,.075,0x485e55);
+      part('glass',-4.09,2.516,4.52,3.90,2.52,.081,0x58615f,0,0,0,true);
+      for(const u of [-6.07,-2.12])part('wood',u,2.30,4.55,.19,3.14,.20,0x405a51);
+      part('wood',4.08,1.12,3.47,5.28,.19,.39,0x4e695e);
+      part('glass',4.09,2.44,3.37,4.95,2.33,.11,0x5a6b68,0,0,0,true);
+      part('wood',.07,1.487,.930,1.25,2.54,.177,0x4a5e53);
+      part('wood',0,4.06,2.60,3.06,1.19,3.0,0x807158);
+      for(const u of [-1.429,1.447]){
+        part('wood',u,2.21,2.62,.23,4.33,.29,0x485e55);
+        collide(u,2.62,.25,.31,0,4.31);
+      }
+      part('concrete',0,.074,3.284,2.78,.12,4.907,0x9e8a70);
+      part('concrete',0,.036,5.62,2.92,.072,.46,0x9b886d);
+      for(const [v,l,w,t] of [[5.62,.46,2.92,.072],[3.284,4.907,2.78,.134]]){
+        const [a,d]=map(0,v);
+        box(a,d,w,l,y-.025,t+.025,{structure:id,deck:true});
+      }
+      collide(0,-1.998,13.66,5.73,-.041,4.91);
+      collide(-4.118,1.85,5.366,2.38,-.041,4.78);
+      collide(4.123,1.85,5.353,2.38,-.041,4.78);
+      collide(-4.105,3.68,5.0,1.76,-.041,3.99);
+      collide(4.10,3.22,5.30,.57,-.041,3.60);
+      collide(5.12,3.36,1.85,.69,.10,1.53);
+    }else if(isMarketHome){
+      // The entrance is an exterior stoop, not new gameplay or an interior.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townMarketHomeRoof',0,0,0,1,1,1,0x657060);
+      part('townMarketHomeGables',0,0,0,1,1,1,0x68816c);
+      part('concrete',-3.714,2.47,-.53,6.52,4.95,8.35,0xbaaa90);
+      part('concrete',3.12,2.03,-.69,7.29,4.01,8.10,0xbaaa90);
+      part('concrete',4.81,1.95,2.945,4.15,3.89,1.54,0xc0ad90);
+      part('concrete',-3.714,.33,-.53,6.60,.70,8.43,0x928578);
+      part('concrete',3.12,.29,-.70,7.36,.63,8.17,0x928578);
+      part('concrete',4.55,6.27,-.734,.995,2.42,.972,0x9d6956);
+      part('wood',4.55,7.70,-.734,.90,.17,.85,0x645143);
+      part('wood',.85,1.586,3.55,1.35,2.53,.18,0xa78950);
+      part('glass',-3.67,2.37,3.803,1.65,1.54,.095,0x606758);
+      part('glass',4.82,2.237,3.84,1.78,1.48,.10,0x626557);
+      for(const u of [-4.51,-3.03])
+        part('glass',u,5.884,3.88,.865,1.23,.12,0x9b805d);
+      for(const u of [-.645,2.66]){
+        part('wood',u,1.86,4.782,.251,2.72,.252,0x79634a);
+        collide(u,4.782,.48,.49,0,3.23);
+      }
+      for(const [u,v,w,l,h] of [[.981,5.659,2.45,.352,.1225],[.906,5.313,2.145,.543,.198],[.971,5.126,2.54,.62,.258],[1.021,4.233,3.54,1.475,.2945]]){
+        const [a,d]=map(u,v);
+        part('concrete',u,h*.47,v,w,h*.94,l,0x9f8872);
+        box(a,d,w,l,y-.035,h+.035,{structure:id,deck:true});
+      }
+      part('wood',4.788,.161,4.680,3.67,.323,1.7,0x78634a);
+      for(const u of [3.40,4.28,5.16,5.97])part('leaf',u,.417,4.64,.63,.38,1.29,0x708456,0,0,0,true);
+      part('wood',-3.67,1.399,3.947,1.83,.33,.47,0x80664d,0,0,0,true);
+      for(const u of [1.72,2.11,2.36])part('townTank',u,.48,4.23,.37,.36,.35,0x937759,0,0,0,true);
+      collide(-3.714,-.53,6.615,8.43,-.04,4.99);
+      collide(3.12,-.69,7.335,8.15,-.04,4.075);
+      collide(4.81,2.96,4.21,1.61,-.04,3.99);
+      collide(4.788,4.680,3.68,1.72,.003,.505);
+      collide(-3.67,3.973,1.86,.49,1.20,.39);
+      for(const [u,v,w,l,h] of [[1.72,4.273,.34,.35,.24],[2.11,4.177,.48,.49,.43],[2.36,4.23,.372,.369,.33]])
+        collide(u,v,w,l,.292,h);
+    }else if(isEastHome){
+      // Front faces west at this lot. The old road stays open; the three
+      // shallow treads lead to a reversible approach on a covered porch.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townEdgeHomeRoof',0,0,0,1,1,1,0x555c64);
+      part('townEdgeHomeWalls',0,0,0,1,1,1,0x6d818b);
+      part('wood',1.05,2.76,-1.315,10.05,3.19,8.47,0x6e818b);
+      part('concrete',1.05,.58,-1.315,10.05,1.22,8.47,0x948778);
+      part('wood',-5.115,1.96,-1.30,2.355,2.86,6.48,0x627480);
+      part('concrete',-5.115,.54,-1.30,2.355,1.126,6.48,0x84786e);
+      collide(1.05,-1.315,10.10,8.55,-.037,4.60);
+      collide(-5.115,-1.30,2.40,6.53,-.032,3.49);
+      for(const [u,v,w,l,h] of [[.983,6.032,10.22,.470,.101],[.983,5.577,10.27,.493,.184],[.983,5.133,10.32,.446,.264],[.981,3.92,10.39,2.02,.344]]){
+        const [a,d]=map(u,v);
+        part('concrete',u,h*.5-.011,v,w,h+.022,l,0xa69a87);
+        box(a,d,l,w,y-.036,h+.036,{structure:id,deck:true});
+      }
+      part('wood',1.018,3.348,4.72,10.24,.229,.274,0x80644f);
+      for(const u of [-3.965,-.84,3.061,5.984]){
+        part('wood',u,2.032,4.72,.235,2.57,.235,0x8f7056);
+        part('concrete',u,.551,4.72,.515,.51,.55,0x8f8175,0,0,0,true);
+        collide(u,4.72,.52,.552,.326,3.02);
+      }
+      part('concrete',4.48,7.20,-2.19,.93,2.20,.94,0x908277);
+      part('metal',4.48,8.474,-2.19,1.07,.352,.99,0xa37d5a);
+      part('wood',1.54,1.707,3.108,1.60,2.63,.20,0x506578);
+      collide(1.54,3.211,1.48,.367,.339,2.80);
+      for(const [u,b,W,H] of [[-1.78,2.295,2.42,1.26],[4.71,2.232,1.48,1.36]])
+        part('glass',u,b,3.142,W,H,.13,0xa57b58);
+      part('glass',6.19,4.53,-2.42,.13,1.45,1.60,0xa67857);
+      part('wood',4.737,.854,3.566,2.32,.18,.56,0x8e7257,0,0,0,true);
+      collide(4.737,3.54,2.36,.64,.344,.91);
+      part('townTank',-5.81,.514,2.56,.94,1.05,.94,0x78614c,0,0,0,true);
+      collide(-5.81,2.56,.93,.92,0,1.031);
+      part('wood',-2.63,.88,3.67,1.77,.97,.62,0x9e7955,0,0,0,true);
+      collide(-2.63,3.67,1.76,.65,.343,1.08);
+      for(const [u,v,w,h] of [[-.238,3.769,.56,.596],[-.721,3.644,.46,.415]]){
+        part('townTank',u,.347+h*.5,v,w,h,w,0x9a735d,0,0,0,true);
+        collide(u,v,w,w,.344,h);
+      }
+    }else if(isEastWork){
+      // Open working bay and a closed adjacent store. West-facing loading
+      // lip does not change the road, shops or resident routes.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townEastWorkRoof',0,0,0,1,1,1,0xa37a51);
+      part('townEastWorkClerestory',0,0,0,1,1,1,0x9d764e);
+      part('wood',-6.303,1.825,-.242,.229,3.52,8.67,0x8b7967);
+      part('concrete',-1.987,1.845,-4.627,8.65,3.57,.285,0xa69784);
+      part('concrete',4.324,1.862,-.087,4.19,3.56,9.47,0xb4a28c);
+      collide(-6.304,-.242,.365,8.67,-.039,3.69);
+      collide(-1.987,-4.59,8.73,.39,-.04,3.70);
+      collide(4.324,-.087,4.23,9.49,-.039,3.70);
+      for(const [u,v,w,l,h] of [[0,.091,12.83,9.85,.115],[-.12,5.145,12.94,.424,.064]]){
+        const [a,d]=map(u,v);
+        part('concrete',u,h*.5-.025,v,w,h+.05,l,0xa39682);
+        box(a,d,l,w,y-.04,h+.04,{structure:id,deck:true});
+      }
+      part('wood',-.033,3.438,4.485,12.83,.27,.247,0x775f48);
+      for(const [u,sg] of [[-6.235,-1],[2.235,1]]){
+        part('wood',u,1.943,4.467,.267,3.31,.276,0x856b52);
+        collide(u,4.467,.546,.579,.114,3.49);
+        const j=u-sg*.26;
+        part('wood',j,1.436,4.637,.44,2.61,.68,0x67705f);
+        collide(j,4.60,.53,.71,.11,2.67);
+      }
+      for(const u of [-5.092,-2.673,-.250])part('glass',u,4.996,-2.014,2.048,.584,.106,0x777e78);
+      part('glass',4.058,2.770,4.851,2.203,.777,.135,0x777b70);
+      part('wood',5.555,1.514,4.848,1.362,2.587,.21,0x697460,0,0,0,true);
+      collide(5.55,4.758,1.37,.32,.113,2.75);
+      part('wood',-4.66,.994,2.067,2.70,.16,1.17,0xa78561);
+      part('wood',-4.672,1.972,1.421,2.424,1.71,.141,0xa0835c,0,0,0,true);
+      collide(-4.66,2.067,2.72,1.22,.11,2.76);
+      part('wood',-4.656,1.247,-2.897,2.02,.24,.69,0x857258,0,0,0,true);
+      collide(-4.656,-2.85,2.06,.80,.108,2.57);
+      for(const [u,v,w,h,c] of [[3.337,4.907,.71,.61,0x847e75],[4.216,4.939,.510,.432,0x9b7457]]){
+        part('townTank',u,.105+h*.5,v,w,h,w,c,0,0,0,true);
+        collide(u,v,w,w,.104,h+.018);
+      }
+      for(const [u,v,w,l,h] of [[-5.06,-3.93,1.04,.779,.435],[-4.06,-3.46,.78,.634,.374]]){
+        part('wood',u,.104+h*.5,v,w,h,l,0x967b60,0,0,0,true);
+        collide(u,v,w,l,.105,h);
+      }
+    }else if(isEastYard){
+      // East loading dock: central ramp is walkable; boxes and posts stay
+      // outside its line. Nothing here changes shops, destinations or saves.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townTin',0,3.98,-.055,13.12,1.06,9.53,0x687681);
+      part('townCanvas',-4.55,2.96,5.05,3.88,.65,1.03,0xa68957);
+      part('townCargoRamp',0,0,0,3.50,1,1,0x9a7b55);
+      part('concrete',0,.110,-.06,12.87,.430,9.49,0x90847a);
+      const deck=(v,w,l,top)=>{
+        const [a,d]=map(0,v);
+        box(a,d,l,w,y+top-.10,.10,{structure:id,deck:true});
+      };
+      deck(-.06,12.87,9.43,.325);
+      for(let i=0;i<8;i++){
+        const t=(i+.49)/8;
+        deck(6.50-1.84*t,3.39+.17*t,.248,.017+.308*t);
+      }
+      for(const [u,h,w] of [[-2.685,5.26,4.23],[1.95,5.37,4.84]]){
+        part('wood',u,4.68,0,w,.49,1.63,0x7e634d);
+        part('townTin',u,h-.14,0,w+.30,.28,1.96,0x697682);
+      }
+      for(const u of [-2.16,2.16]){
+        part('concrete',u,.369,5.22,.58,.74,.60,0x918282);
+        part('wood',u,2.28,5.22,.335,3.43,.344,0x947151);
+        collide(u,5.22,.59,.61,-.03,4.01);
+        part('wood',u*.876,3.48,5.22,.166,.84,.19,0x9b7754,0,0,Math.sign(u)*.67);
+      }
+      part('wood',-.23,3.93,5.22,5.20,.26,.32,0x947151);
+      part('townTank',-2.465,3.46,5.409,.28,.15,.28,0x61544a,0,Math.PI/2);
+      part('wood',-.037,3.25,4.39,12.65,.22,.25,0x725840);
+      for(const [u,v,w,l,h,c] of [[4.18,-.05,4.29,8.85,3.11,0x69818d],[-6.27,-.75,.254,7.5,3.08,0x927a5e],[-2.02,-4.44,8.51,.305,3.14,0x8e775e]]){
+        part('wood',u,h*.50+.325,v,w,h,l,c);
+        collide(u,v,w,l,.325,h);
+      }
+      part('wood',3.83,1.65,4.55,3.08,2.65,.18,0x4b626e);
+      collide(3.83,4.56,3.14,.23,.325,2.72);
+      // A simple ochre cargo mark remains recognizable without loading the GLB.
+      const code=[[-.36,.06,0,.29],[0,.29,.36,.06],[.36,.06,.36,-.32],[.36,-.32,0,-.54],
+                  [0,-.54,-.36,-.32],[-.36,-.32,-.36,.06],[-.36,.06,0,-.15],[0,-.15,.36,.06],[0,-.15,0,-.54]];
+      for(const [a,b,c,d] of code)
+        part('wood',4.6+(a+c)*.5,1.97+(b+d)*.5,4.66,.038,Math.hypot(c-a,d-b)+.016,.034,0xcfa355,0,0,-Math.atan2(c-a,d-b),true);
+      for(const z2 of [-4.29,-1.47,1.38,4.39])for(const u of [-6.20,-2.59,1.99,6.20]){
+        if(z2===4.39&&u===-2.59)continue;
+        collide(u,z2,.262,.28,.325,3.05);
+        part('wood',u,1.83,z2,.238,3.02,.258,0x8c6a4c,0,0,0,z2!==4.39);
+      }
+      for(const [u,v,w,l,h,b] of [[-5.42,3.75,1.34,1.18,.97,.324],[-3.87,3.48,1.08,1.02,.82,.324],
+        [-5.57,2.56,1.16,.87,1.65,.324],[-4.38,2.02,1.27,1.02,1.48,.324],
+        [-3.28,-2.53,.97,.86,.78,.324],[-4.82,-3.35,1.3,1.08,.79,.324],
+        [1.48,1.79,.76,1.03,1.26,.324],[1.44,-.32,.69,.84,.57,.324],[-3.78,.82,1.04,.91,.56,.324]]){
+        part('wood',u,b+h*.5,v,w,h,l,h>1.0?0xa48d66:0x8c6c49,0,0,0,u>-3||v<2);
+        collide(u,v,w,l,b,h);
+      }
+      for(const [u,v] of [[-5.67,.57],[-5.52,-.41]]){
+        part('townTank',u,.82,v,.72,.99,.72,0x8c765b,0,0,0,true);
+        collide(u,v,.74,.74,.325,1.0);
+      }
+    }else if(isEastInn){
+      // The tall inn is a landmark, not a new innkeeper/shop or sleep feature.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townEastInnRoof',0,0,0,1,1,1,0x59645a);
+      part('townEastInnGable',0,0,0,1,1,1,0xc7b79b);
+      part('townLean',4.56,3.053,4.80,4.80,.489,1.28,0x535d55);
+      part('townLean',-4.345,2.64,4.75,3.43,.37,.79,0x535d55);
+      part('townTin',2.71,5.28,1.94,1.71,.81,2.02,0x637061,Q);
+      part('brick',4.88,4.58,-1.86,1.05,2.42,.98,0x8c8271);
+      part('metal',4.88,6.07,-1.86,.50,.52,.48,0x985e44);
+      part('concrete',0,.005,-.18,13.04,.225,9.35,0x827a6c);
+      part('concrete',.06,.044,4.78,13.21,.138,1.13,0x9a917e);
+      for(const [u,v,w,l,h] of [[.045,-1.37,13.17,6.67,3.10],[-4.015,3.10,5.03,2.82,3.23],[4.49,2.095,4.33,.295,2.80],[6.53,3.51,.198,2.80,2.72]]){
+        part('concrete',u,h*.5+.105,v,w,h,l,0xbbab91,0,0,0,u===6.53);
+        collide(u,v,w,l,.107,h);
+      }
+      for(const [v,w,l,h] of [[-.18,13.04,9.35,.1175],[4.78,13.21,1.13,.113],[5.28,2.16,.35,.1205]]){
+        const [a,d]=map(0,v);
+        box(a,d,l,w,y+h-.16,.16,{structure:id,deck:true});
+      }
+      part('wood',-2.15,3.46,4.46,8.77,.27,.27,0x70533f);
+      for(const [u,v,h] of [[-1.315,4.60,3.44],[1.704,4.60,3.44],[2.325,5.01,2.795],[6.644,5.01,2.795]]){
+        part('wood',u,(h+.085)*.5,v,.265,h-.085,.270,0x816044);
+        part('concrete',u,.351,v,.442,.49,.440,0x9a8d7b,0,0,0,true);
+        collide(u,v,.455,.455,.102,h-.102);
+      }
+      part('wood',.194,2.96,4.66,3.03,.37,.19,0x785a40);
+      part('wood',.194,1.38,2.24,1.46,2.45,.22,0x75543a);
+      collide(.194,2.21,1.48,.385,.11,2.51);
+      part('wood',.194,3.258,4.960,2.00,1.13,.165,0x537050);
+      part('townInnBedSign',.194,3.258,5.050,1,1,1,0xceba83);
+      part('metal',.194,4.090,4.666,2.47,.13,.76,0x5d5144,0,0,0,true);
+      part('glass',1.706,2.656,5.12,.24,.34,.22,0xdd9b50);
+      for(const [u,v,b,w,h] of [[-4.48,4.52,4.55,1.67,1.83],[-.64,4.23,4.55,1.45,1.37],
+                                [-4.32,1.64,4.81,2.28,1.42],[2.73,4.80,2.9,1.10,.93]])
+        part('glass',u,v,b,w,h,.15,0xe4b779);
+      part('wood',-4.32,.938,4.99,2.62,.30,.44,0x8e6544,0,0,0,true);
+      collide(-4.32,4.89,2.88,.52,.109,2.55);
+      part('wood',4.404,.565,3.376,2.02,.13,.56,0x95704b,0,0,0,true);
+      part('wood',4.404,.979,3.13,1.96,.20,.12,0x735137,0,0,0,true);
+      collide(4.404,3.376,2.02,.66,.108,1.07);
+      part('wood',5.697,.36,3.116,.72,.48,.54,0x8e674a,0,0,0,true);
+      collide(5.697,3.116,.75,.55,.108,.53);
+    }else if(isEastPantry){
+      // Local +Z looks west toward the lane. Porch and aisle are real traversable decks.
+      const deck=(u,v,width,len,top)=>{
+        const [a,d]=map(u,v);
+        box(a,d,len,width,y+top-.16,.16,{structure:id,deck:true});
+      };
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townPantryRoof',0,0,0,1,1,1,0xa47645);
+      part('townPantryTeeth',0,0,0,1,1,1,0xc2a88a);
+      for(const [u,v,w,l,h] of [[-4.73,-.59,4.05,6.97,3.28],[4.74,-.50,4.0,7.08,3.28],[0,-3.57,5.43,2.33,3.41]]){
+        part('concrete',u,.11+h*.50,v,w,h,l,0x9e8f7d);
+        collide(u,v,w,l,.11,h);
+      }
+      for(const [v,w,l,h] of [[.01,13.73,10.77,.110],[5.23,7.25,.29,.164],[3.79,13.27,2.65,.268],[2.07,4.10,3.23,.273]]){
+        const thickness=v===.01?.11:.128;
+        part('concrete',0,h-thickness/2,v,w,thickness,l,0xa79682);
+        deck(0,v,w,l,h);
+      }
+      part('wood',0,3.25,4.57,13.22,.24,.30,0x685143);
+      part('wood',0,3.24,-.14,13.27,.48,8.2,0x51423a);
+      for(const u of [-6.46,-2.411,2.48,6.47]){
+        part('wood',u,1.75,4.574,.265,3.04,.274,0x6d5545);
+        part('concrete',u,.576,4.574,.461,.652,.493,0x90826f,0,0,0,true);
+        collide(u,4.574,.466,.495,.258,3.11);
+      }
+      for(const u of [-2.33,2.28])collide(u,1.41,.23,.40,.263,2.62);
+      part('wood',-.14,1.52,-2.231,1.74,2.73,.21,0x715440);
+      collide(-.14,-2.251,1.75,.337,.253,2.73);
+      part('wood',-3.11,4.074,5.028,3.12,1.46,.123,0x496052);
+      part('townPantryJar',-3.11,4.07,5.19,1,1,1,0xe3c589);
+      part('townLean',4.531,2.87,3.67,3.64,.65,1.16,0x737455);
+      part('wood',4.537,.72,4.05,3.54,.94,1.35,0x566752);
+      collide(4.537,4.05,3.55,1.37,.259,.96);
+      for(const [u,v,w,h] of [[4.455,3.16,3.18,1.81],[-4.57,3.05,2.69,1.61]])
+        part('glass',u,1.96,v,w,h,.154,0x66726a);
+      for(const u of [-5.60,-4.02]){
+        part('wood',u,1.69,3.76,1.16,1.38,.90,0x89684c);
+        collide(u-.02,4.05,1.26,1.21,.261,2.42);
+        collide(u-.28,4.447,.75,.72,.263,.58);
+        part('wood',u-.28,.49,4.447,.73,.46,.53,0xbb9a6f,0,0,0,true);
+      }
+      for(const [u,v] of [[2.506,-.23],[2.506,.59],[-2.506,-.23],[-2.506,.59],[6.32,4.93]])
+        collide(u,v,.61,.61,.252,.51);
+      for(let j=0;j<3;j++){
+        part('wood',3.36+1.12*j,1.42,4.239,.95,.34,.78,j===2?0xb07141:0xc2a057,0,0,0,true);
+        part('glass',-1.58+j*1.34,2.67,1.65,.25,.30,.25,0xffc78e,0,0,0,true);
+      }
+      part('brick',-5.39,4.48,-2.76,.653,2.38,.645,0x968776);
+      part('metal',-5.39,5.8,-2.76,.80,.5,.80,0x644a37);
+    }else if(isNorthHome){
+      // A compact family home with closed private rooms, not a new interaction.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townNorthRoof',0,0,0,1,1,1,0x80584c);
+      part('townNorthWalls',0,0,0,1,1,1,0xc5ad92);
+      for(const [u,v,w,d,h] of [[-3.06,-.371,6.07,7.82,3.47],[2.48,-.831,5.18,6.86,3.30],
+        [3.58,3.065,3.07,.37,2.70],[5.652,-.246,1.31,4.90,2.16],[6.278,2.046,.22,2.88,2.24]]){
+        part('concrete',u,h*.5+.04,v,w,h,d,u>5?0x5f5144:0xb7a58d);
+        collide(u,v,w,d,.04,h);
+      }
+      part('wood',.93,1.39,2.76,1.56,2.45,.31,0x6d5140);
+      collide(.93,2.73,1.60,.35,.245,2.49);
+      const deck=(u,v,w,d,h)=>{
+        const [a,b]=map(u,v);
+        box(a,b,w,d,y+h-.13,.13,{structure:id,deck:true});
+      };
+      for(const [u,v,w,d,h] of [[0,-.04,12.88,9.12,.06],[1.006,4.64,2.65,.465,.138],[1.006,3.685,2.42,1.69,.246],[1.006,4.40,2.52,.21,.280]]){
+        part('concrete',u,h*.5,v,w,h,d,h<.075?0x8d8171:0xa5947f);
+        deck(u,v,w,d,h);
+      }
+      for(const [u,v,h] of [[.018,4.121,3.23],[2.09,4.121,3.23],[2.104,3.177,3.48],[5.09,3.177,2.58],[6.31,3.177,2.10]]){
+        part('wood',u,h*.5+.13,v,.23,h-.21,.25,0x655043);
+        collide(u,v,.26,.27,.25,h-.25);
+      }
+      part('wood',1.052,3.27,4.131,2.386,.202,.213,0x6a5042);
+      part('wood',-3.065,3.126,3.577,6.12,.197,.25,0x6c5342);
+      for(const [b,v,w,h] of [[1.84,3.69,1.26,1.26],[4.79,3.65,1.12,1.13]]){
+        part('glass',-3.148,b,v,w,h,.103,0x8a8171);
+        for(const u of [-3.148-w*.5-.29,-3.148+w*.5+.29])
+          part('wood',u,b,v+.073,.51,h+.03,.133,0x536d7c);
+      }
+      part('wood',-3.148,4.034,3.935,1.53,.25,.386,0x795345);
+      part('townTank',2.79,.55,3.687,.91,.94,.91,0x745944);
+      collide(2.79,3.687,.97,.97,.08,.93);
+      part('wood',5.68,.66,3.27,1.24,.98,.85,0x634e3d);
+      collide(5.68,3.27,1.24,.96,.18,1.65);
+      for(const [u,v] of [[3.471,3.481],[5.082,3.481]])collide(u,v,.17,.17,.28,2.0);
+      part('glass',.378,2.423,2.994,.18,.29,.194,0xe8ad67,0,0,0,true);
+      part('wood',3.99,1.55,3.752,.72,.85,.06,0xb1ac8c,0,0,0,true);
+      part('wood',4.75,1.80,3.752,.42,.67,.06,0x889b9f,0,0,0,true);
+    }else if(isEastCabin){
+      // Preserve the closed family interior. Only the stone stoop is walkable.
+      put('town-building:'+id,x,y,z,1,1,1,0xffffff,angle);
+      part('townCabinRoof',0,0,0,1,1,1,0x5a564d);
+      part('townCabinCanopy',0,0,0,1,1,1,0x685c4f);
+      part('concrete',0,1.756,-.56,11.59,3.22,7.51,0x8e8170);
+      collide(0,-.56,11.59,7.51,0,3.39);
+      const deck=(u,v,w,d,h)=>{
+        const [a,b]=map(u,v);
+        box(a,b,w,d,y+h-.15,.15,{structure:id,deck:true});
+        part('concrete',u,h*.5,v,w,h,d,0xa0927c);
+      };
+      deck(0,-.56,12.01,7.82,.28);
+      deck(1.27,4.78,3.16,.51,.181);
+      deck(1.27,4.01,3.06,1.65,.328);
+      for(const u of [-.122,2.651]){
+        part('concrete',u,.454,4.187,.437,.263,.46,0x898679);
+        part('wood',u,1.838,4.187,.224,2.523,.242,0x75634d);
+        collide(u,4.187,.43,.46,.326,2.79);
+      }
+      part('wood',1.28,1.606,3.40,1.86,2.57,.20,0x627056);
+      collide(1.28,3.40,1.92,.30,.310,2.65);
+      for(const [u,b,ww,hh] of [[-2.995,1.97,1.40,1.42],[4.337,1.913,1.15,1.22]]){
+        part('glass',u,b,3.312,ww,hh,.15,0x8e7956);
+        part('wood',u,b-hh*.56,3.415,ww+.44,.145,.366,0x8f795b);
+      }
+      for(const u of [-4.085,-1.905])part('wood',u,1.97,3.407,.582,1.44,.13,0x687255);
+      part('concrete',4.467,.49,3.77,2.47,.97,.43,0x8b8070);
+      collide(4.467,3.77,2.48,.44,0,.99);
+      for(const [u,v,r,h,c] of [[4.409,4.188,.347,.800,0xa97a4e],[5.261,4.205,.325,.608,0x9a5940],[4.866,4.51,.254,.457,0x838477]]){
+        part('townTank',u,h*.5,v,2*r,h,2*r,c);
+        collide(u,v,1.8*r,1.8*r,0,h);
+      }
+      part('brick',-4.39,4.79,-2.13,.87,2.04,.88,0x877c6e);
+      part('concrete',-4.39,5.91,-2.13,1.02,.25,1.03,0x797366);
     }else{
       const baseType=timber?'wood':'concrete';
       part(baseType,0,h/2+.02,0,w,h,l,wall);
@@ -616,7 +1639,7 @@ export function buildPioneerTown({home,heightAt,add,seg,solidBox}){
         part('wood',w*.53,1.07,l*.5+1.64,.15,2.14,.15,palette.beams);
       }
     }
-    if(isGarage||(kind==='store'&&!isOutfit)){
+    if(isGarage||(kind==='store'&&!isOutfit&&!isWestStore&&!isEastPantry)){
       const [q,u]=map(-w*.409,l*.5+(isGarage?.93:1.70));
       crate(q,u,.61,seed%2===0);
       const [q1,u1]=map(w*.446,l*.5+(isGarage?1.70:1.08));
@@ -677,36 +1700,32 @@ export function buildPioneerTown({home,heightAt,add,seg,solidBox}){
     box(x,z,2.63,4.45,h,1.20);
   }
 
-  // Existing transponder, with a light market shelter and lattice mast just
-  // behind it. Arrival at HOME (z + 4) stays beside the plinth, not inside it.
-  put('concrete',0,y0+.16,0,5.9,.32,5.9,0x9c9b85);
-  put('metal',0,y0+1.64,0,4.75,2.96,4.64,0x6b8785);
-  put('metal',0,y0+3.23,0,5.04,.34,4.91,0x6e7c6d);
-  put('townHip',0,y0+4.11,0,5.38,1.63,5.28,0x6b7968);
-  put('wood',0,y0+1.91,2.38,2.84,.41,.121,0x917e5d);
-  put('glass',0,y0+2.35,2.365,2.59,.67,.095,0x6d9190);
-  put('glow',0,y0+5.02,0,1.36,.19,1.52,0xe0bd79);
-  box(0,0,5.78,5.78,y0,3.48,{structure:'supply'});
-  awning(5.2,.6,y0+3.30,3.51,1.16,2.20,0xae785a,Q,true);
-  for(let s of [-1,1])for(let f of [-1,1]){
-    beam('metal',[s*1.27,y0+.15,-7+f*1.27],[s*.35,y0+18.55,-7+f*.35],.13,0x625e54);
-    if(f===1)beam('metal',[s*.35,y0+13.8,-6.5],[s*2.12,y0+13.8,-6.5],.14,0x67665c);
+  // The monument replaces only the central decorative kiosk and lattice mast.
+  // Its southern face is visible from the unchanged z + 4 spawn/recall.
+  {
+    const {id,x,z,yaw}=pioneerMonument,h=W(x,z)+.11;
+    const mark=(k,u,y,v,w,d,l,c)=>put('town-fallback:'+id+':'+k,x+u,h+y,z+v,w,d,l,c);
+    put('town-building:'+id,x,h,z,1,1,1,0xffffff,yaw);
+    mark('pioneerHornBase',0,0,0,1,1,1,0x9a8b77);
+    mark('pioneerHornArch',0,0,0,1,1,1,0xa06d48);
+    mark('pioneerHornSculpture',0,0,0,1,1,1,0x48362d);
+    mark('metal',0,.415,3.542,1.06,.29,.104,0x967045);
+    for(const s of [-1,1]){
+      mark('concrete',s*2.89,.76,-.61,.79,.23,.78,0x999184);
+      mark('metal',s*2.72,1.81,-.61,.45,2.00,.54,0x7e644b);
+      mark('glow',s*1.17,.377,3.56,.412,.174,.09,0xffb44d);
+    }
+    const collider=(u,v,w,l,bottom,top,deck=false)=>
+      box(x+u,z+v,w,l,h+bottom,top-bottom,{structure:id,...(deck?{deck:true}:{})});
+    // Strips approximate the octagonal stonework without hidden solid corners.
+    for(const [u,w,l] of [[0,3.18,7.40],[2.18,1.18,6.30],[-2.18,1.18,6.30],[3.23,.91,4.50],[-3.23,.91,4.50]])
+      collider(u,0,w,l,-.10,.126,true);
+    for(const [u,v,w,l] of [[0,0,3.62,6.54],[2.25,0,.88,5.16],[-2.25,0,.88,5.16],
+      [2.96,0,.54,3.81],[-2.96,0,.54,3.81]])collider(u,v,w,l,.12,.643);
+    // Central upright and the two supporting feet remain solid above the dais.
+    collider(-.46,.12,2.74,1.95,.62,2.43);
+    for(const s of [-1,1])collider(s*2.87,-.61,.65,.65,.62,1.78);
   }
-  for(let i=0;i<7;i++){
-    const u=i/7,h=2.4+i*2.1,a=1.19-.80*u,top=a-.08;
-    beam('metal',[-a,y0+h,-7+ a],[top,y0+h+1.98,-7+top],.083,0x685c4d);
-    beam('metal',[ a,y0+h,-7-a],[-top,y0+h+1.98,-7-top],.083,0x685c4d);
-    put('metal',0,y0+h,-7,2.48-1.52*u,.096,.11,0x60655e);
-  }
-  put('metal',0,y0+18.20,-7,.24,4.3,.24,palette.tin);
-  put('glow',0,y0+20.45,-7,.19,.31,.18,0xe3a065);
-  put('concrete',0,y0+.27,-7,3.35,.54,3.35,palette.stoneShade);
-  box(0,-7,3.35,3.35,y0,2.08,{structure:'radio-mast'});
-  for(let s of [-1,1]){
-    put('metal',s*1.23,y0+15.8,-7.1,.52,2.36,.14,0xc5ba9f);
-    put('oval',s*.62,y0+11.8,-6.14,1.62,1.62,.57,0xa49f89,0,.23);
-  }
-  put('wood',-1.39,y0+7.16,-6.55,1.14,2.72,.09,0x9e6753);
 
   // Retaining walls, a back gate and low planted edges. Gaps are real and
   // deliberately aligned to the paved roads; no invisible full-width walls.

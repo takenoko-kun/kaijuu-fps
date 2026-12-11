@@ -40,6 +40,8 @@ for(const [i,r] of atlas.regions.entries()){
   verifyPNG(r.file,atlas.pixels,atlas.pixels);
 }
 assert(atlas.regions[0].points.some(p=>p.label==="開拓者の町"));
+assert.equal(atlas.regions.flatMap(r=>r.points.filter(p=>p.kind==="founders-horn")).length,1);
+assert(atlas.regions[0].points.some(p=>p.kind==="founders-horn"&&p.label==="巨角の碑"&&p.type==="landmark"));
 assert.equal(atlas.regions[9].points.find(p=>p.type==="boss")?.label,"世界を喰らう者");
 assert(atlas.regions[3].buildings>65);
 verifyPNG("world.png",1090,436);

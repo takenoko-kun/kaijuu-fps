@@ -68,6 +68,8 @@ const fixture=Object.fromEntries(["residentTalkHint","residentDialogue","residen
 const bind=compileFunction(`
 let residentPartner=null,residentFocus=null,residentHint=elements.residentTalkHint,residentDialog=elements.residentDialogue;
 let state='play',workspaceActive=true,mount=-1,deadTimer=0,recall=0,aim=false,tab='',inWorkspace=true, keys={};
+const debugResetDialog={open:false},skillDialog={open:false};
+const workspaceDebugReturn=false,nearForge=()=>false,hotkeySlot=()=>-1,mountMotionKey=()=>false;
 let clearCount=0,heals=0,keyDown;
 const $=id=>elements[id],P={x:HOME.x,z:HOME.z+4,ground:true,vx:1,vz:1,speed:1};
 const eye=()=>[P.x,1,P.z],direction=()=>[0,0,1],dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);

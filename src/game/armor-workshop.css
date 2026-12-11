@@ -1,0 +1,39 @@
+.armor-workshop {display:grid;grid-template-columns:minmax(260px, 310px) minmax(0,1fr);gap:14px;align-items:start}
+.armor-loadout {min-width:0;border:1px solid var(--line);border-radius:10px;background:#18282b;padding:12px}
+.armor-loadout-head,.armor-toolbar {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.armor-loadout-head {margin-bottom:10px}
+.armor-loadout-head h3,.armor-stock h3 {margin:0;font-size:15px}
+.armor-loadout-head b,.armor-piece-def {font-size:13px;color:var(--accent)}
+.armor-slot-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;grid-template-areas:". head neck" "leftHand body rightHand" "leftRing legs rightRing" ". feet ."}
+.armour-head {grid-area:head}.armour-body {grid-area:body}.armour-rightHand {grid-area:rightHand}
+.armour-leftHand {grid-area:leftHand}.armour-legs {grid-area:legs}.armour-feet {grid-area:feet}
+.armour-neck {grid-area:neck}.armour-leftRing {grid-area:leftRing}.armour-rightRing {grid-area:rightRing}
+.armor-slot {border:1px solid var(--line);border-radius:7px;min-width:0;background:#152426;text-align:center}
+.armor-slot.filled {border-color:#96af85a0;background:#2a423b}
+.armor-slot-pick {display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;padding:5px 2px;background:transparent;border:0;border-radius:6px}
+.armor-slot-pick[aria-pressed="true"],.armor-toolbar button[aria-pressed="true"] {color:#f1d49b;background:#503f29;box-shadow:inset 0 0 0 1px #d4aa69}
+.armor-slot-pick span {display:grid;width:100%}
+.armor-slot-pick b {font-size:11px;white-space:nowrap}
+.armor-slot-pick small {overflow-wrap:anywhere;font-size:10px;color:#d1ded3;min-height:14px}
+.armor-slot-pick svg,.armor-piece-title svg {width:18px;height:18px;flex-shrink:0;color:#dec08a}
+.armor-unequip {box-sizing:border-box;font-size:10px;padding:1px 6px;margin:0 0 4px;min-height:22px}
+.armor-loadout p {margin:9px 0 0}
+.armor-stock {min-width:0}
+.armor-toolbar {margin-bottom:8px}
+.armor-views {display:flex;gap:5px;flex-wrap:wrap}
+.armor-toolbar button {font-size:12px;padding:6px 9px}
+.armor-stock>h3 {margin-bottom:8px}
+.armor-stock>h3 .tiny {font-weight:400;margin-left:6px}
+.armor-card-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,202px),1fr));gap:8px}
+.armor-piece-title {display:flex;align-items:center;gap:6px}
+.armor-piece-title h3 {overflow-wrap:anywhere}
+.armor-item-actions {flex-wrap:wrap}
+.armor-piece .row button {font-size:12px;padding:5px 7px}
+@media (max-width:720px) {
+  .armor-workshop {grid-template-columns:minmax(0,1fr)}
+  .armor-loadout {padding:9px}
+  .armor-slot-grid {grid-template-areas:"head body legs" "leftHand rightHand feet" "leftRing rightRing neck"}
+  .armor-slot-pick {flex-direction:row;text-align:left;padding:6px;gap:3px}
+  .armor-slot-pick svg {width:14px;height:14px}
+  .armor-unequip {min-height:25px}
+}

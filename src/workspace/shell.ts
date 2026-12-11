@@ -1,50 +1,84 @@
 import { CHANNEL } from "./bridge";
-const ids = ["game", "units", "maps", "buildings"] as const;
+import { mountWeaponProduction } from "./weapon-production-view";
+const views = ["game", "units", "maps", "buildings"] as const;
+const ids = [...views, "weapons", "debug"] as const;
 type Screen = typeof ids[number];
-const sources: Record<Screen, string> = {
+type View = typeof views[number];
+const viewFor = (key: Screen): View | null => key === "weapons" ? null : key === "debug" ? "game" : key;
+const sources: Record<View, string> = {
   game: "./babylon.html?workspace=1",
   units: "./creature-preview.html?workspace=1&unit=beetle",
   maps: "./map-preview.html",
   buildings: "./building-preview.html?workspace=1",
 };
-const titles: Record<Screen,string> = {game:"COLOSSUS HUNTER ゲーム",units:"敵モデルの3D比較",maps:"マップ一覧と上空ビュー",buildings:"開拓者の町の建物確認"};
+const titles: Record<View,string> = {game:"COLOSSUS HUNTER ゲーム",units:"敵モデルの3D比較",maps:"マップ一覧と上空ビュー",buildings:"開拓者の町の建物確認"};
 const tabs = Object.fromEntries(ids.map(key => [key, document.querySelector<HTMLButtonElement>("#tab-" + key)!])) as Record<Screen, HTMLButtonElement>;
-const panels = Object.fromEntries(ids.map(key => [key, document.querySelector<HTMLElement>("#panel-" + key)!])) as Record<Screen, HTMLElement>;
-const frames: Partial<Record<Screen, HTMLIFrameElement>> = {};
+const panels = Object.fromEntries(views.map(key => [key, document.querySelector<HTMLElement>("#panel-" + key)!])) as Record<View, HTMLElement>;
+const frames: Partial<Record<View, HTMLIFrameElement>> = {};
+const weaponPanel = document.querySelector<HTMLElement>("#panel-weapons")!;
+let closeWeaponProductionModel: (() => void) | undefined;
 let current: Screen;
-function send(key: Screen, active: boolean) {
-  frames[key]?.contentWindow?.postMessage({channel:CHANNEL,type:"active",active}, location.origin);
+function sync(key: View) {
+  const target = frames[key]?.contentWindow;
+  if (!target) return;
+  const active = viewFor(current) === key;
+  // The debug tab shares the running game and save rather than booting a second copy.
+  if (key === "game") target.postMessage({channel:CHANNEL,type:"debug-view",enabled:current === "debug"}, location.origin);
+  target.postMessage({channel:CHANNEL,type:"active",active}, location.origin);
 }
 function choose(key: Screen, moveFocus = false) {
   current = key;
+  const view = viewFor(key);
+  const showingWeapons = key === "weapons";
+  if (!showingWeapons) closeWeaponProductionModel?.();
+  weaponPanel.hidden = !showingWeapons;
   document.body.classList.remove("locked");
   for (const id of ids) {
-    const active = key === id;
-    tabs[id].setAttribute("aria-selected", String(active));
-    tabs[id].tabIndex = active ? 0 : -1;
-    panels[id].hidden = !active;
-    if (!active) send(id, false);
+    tabs[id].setAttribute("aria-selected", String(key === id));
+    tabs[id].tabIndex = key === id ? 0 : -1;
   }
-  if (!frames[key]) {
+  for (const id of views) {
+    panels[id].hidden = id !== view;
+    if (id !== view) sync(id);
+  }
+  panels.game.setAttribute("aria-labelledby", key === "debug" ? "tab-debug" : "tab-game");
+  // The weapon ledger is an independent read-only DOM view. It works even without WebGL.
+  if (view === null) {
+    closeWeaponProductionModel ??= mountWeaponProduction(weaponPanel);
+    if (moveFocus) tabs[key].focus();
+    return;
+  }
+  if (!frames[view]) {
     const frame = document.createElement("iframe");
-    frame.title = titles[key];
-    if (key === "maps") frame.sandbox.add("allow-scripts", "allow-same-origin");
-    else frame.allow = key === "game" ? "autoplay; fullscreen" : "fullscreen";
-    frame.src = sources[key];
-    frames[key] = frame;
-    panels[key].append(frame);
-  } else send(key, true);
+    if (view === "maps") frame.sandbox.add("allow-scripts", "allow-same-origin");
+    else frame.allow = view === "game" ? "autoplay; fullscreen" : "fullscreen";
+    frame.src = sources[view];
+    frames[view] = frame;
+    panels[view].append(frame);
+  } else sync(view);
+  frames[view]!.title = key === "debug" ? "デバッグメニュー" : titles[view];
   if (moveFocus) tabs[key].focus();
 }
 addEventListener("message", event => {
   if (event.origin !== location.origin || event.data?.channel !== CHANNEL) return;
-  const key = ids.find(id => frames[id]?.contentWindow === event.source);
+  const key = views.find(id => frames[id]?.contentWindow === event.source);
   if (!key) return;
   if (key === "game" && current === "game" && event.data.type === "open-buildings") {
     choose("buildings", true);
     return;
   }
-  if (event.data.type === "ready") send(key, key === current);
+  if (key === "game" && event.data.type === "reset-game") {
+    // Destroy the old runtime only after its reset write has succeeded.
+    frames.game?.remove();
+    delete frames.game;
+    choose("game", true);
+    return;
+  }
+  if (key === "game" && current === "debug" && event.data.type === "close-debug") {
+    choose("game", true);
+    return;
+  }
+  if (event.data.type === "ready") sync(key);
   if (key === "game" && current === "game" && event.data.type === "pointer") {
     document.body.classList.toggle("locked", event.data.locked === true);
   }
@@ -58,4 +92,6 @@ for (const key of ids) {
     choose(e.key === "Home" ? ids[0] : e.key === "End" ? ids[ids.length - 1] : next, true);
   });
 }
-choose(ids.find(id => location.hash === "#" + id) ?? "game");
+addEventListener("pagehide", () => closeWeaponProductionModel?.());
+const route = location.hash === "#debug-weapons" ? "#weapons" : location.hash; // Older review links still open the ledger.
+choose(ids.find(id => route === "#" + id) ?? "game");

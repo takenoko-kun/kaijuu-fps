@@ -1,0 +1,37 @@
+/* Fixed-size game menu; only its body scrolls, never the shell. */
+.skill-legend{display:flex;gap:7px 16px;flex-wrap:wrap;margin:4px 0 10px;color:var(--muted);font-size:12px}
+.skill-legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;border:1px solid currentColor}
+.skill-attack{--skill-color:#e5b56d}.skill-defense{--skill-color:#96c6eb}
+.skill-mobility{--skill-color:#91cfbb}.skill-special{--skill-color:#c6afed}
+.skill-legend [class]{color:var(--skill-color)}
+.skill-viewport{overflow:auto;scrollbar-color:#6e8177 #17242b}
+.skill-map{isolation:isolate;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(5,94px);position:relative;min-width:620px;max-width:992px;margin:0 auto 5px;border-radius:13px;background-color:#141f24;background-image:linear-gradient(#96b3ab10 1px,transparent 1px),linear-gradient(90deg,#96b3ab10 1px,transparent 1px);background-size:20px 20px}
+.skill-lines{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.skill-lines line{stroke:#657570;stroke-width:2px;stroke-dasharray:4px 5px;vector-effect:non-scaling-stroke}
+.skill-lines .unlocked{stroke:var(--skill-color);opacity:.75;stroke-dasharray:none}
+.skill-node,.skill-origin{place-self:center;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:3px;width:calc(100% - 19px);max-width:128px;min-width:88px;min-height:71px;border:1px solid #51645d;border-radius:10px;padding:5px;background:#223238;color:var(--ink)}
+.skill-node{cursor:pointer}
+.skill-node:hover,.skill-node:focus-visible{border-color:var(--skill-color);background:#2d444c}
+.skill-node:focus-visible{outline:2px solid var(--skill-color);outline-offset:2px}
+.skill-node.available,.skill-node.learned,.skill-node.mastered{border-color:var(--skill-color)}
+.skill-node.learned,.skill-node.mastered{background:#263c39}
+.skill-node.locked{background:#1a282c;color:#b7c1b7}
+.skill-symbol{font-size:17px;line-height:1;color:var(--skill-color,var(--accent))}
+.skill-node b,.skill-origin b{font-size:13px;white-space:nowrap}
+.skill-node small,.skill-origin small{color:#b9c8bd;font-size:11px}
+.skill-origin{--skill-color:var(--accent);border-color:var(--accent);background:#353429}
+#skillDialog{box-sizing:border-box;width:min(430px,calc(100% - 30px));max-height:calc(100% - 30px);padding:18px;overflow:auto;background:#17272d;color:var(--ink);border:1px solid var(--accent);border-radius:13px;box-shadow:0 14px 50px #000a}
+#skillDialog::backdrop{background:#081014b8}
+.skill-popup-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#skillDialog h3{margin:0 0 5px;font-size:21px}
+.skill-effects{display:grid;gap:8px;margin:14px 0}
+.skill-effects p{border:1px solid var(--line);background:#1f3036;padding:9px 11px;border-radius:8px;margin:0}
+.skill-effects small{display:block;color:var(--muted);margin-bottom:3px;font-size:12px}
+.skill-popup-conditions{color:#becabe;font-size:12px;line-height:1.5;margin:10px 0}
+#skillDialog [data-action]{width:100%}
+
+.skill-art{display:block;flex:none;width:36px;height:36px;object-fit:contain;border-radius:4px}
+.skill-node{min-height:84px}
+.skill-node.locked .skill-art{filter:saturate(.65) brightness(.86)}
+.skill-popup-title{display:flex;gap:12px;align-items:center;min-width:0}
+.skill-popup-title .skill-art{width:48px;height:48px}

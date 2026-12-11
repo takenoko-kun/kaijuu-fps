@@ -3,13 +3,13 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import "@babylonjs/loaders/glTF";
-import { pioneerBespokeBuildings } from "../world/pioneer-town.js";
+import { pioneerStaticModels } from "../world/pioneer-town.js";
 
 type Group=Record<string,{m:ArrayLike<number>}[]>;
 type Slot={anchor?:ArrayLike<number>;frame?:TransformNode;container?:AssetContainer;loading?:boolean;retryAfter?:number;ready:boolean};
 /** GLB replacements kept separate from the authoritative map and its collisions. */
 export class PioneerBuildingVisuals {
-  private readonly slots=new Map<string,Slot>(pioneerBespokeBuildings.map((id:string)=>[id,{ready:false}]));
+  private readonly slots=new Map<string,Slot>(pioneerStaticModels.map((id:string)=>[id,{ready:false}]));
   private disposed=false;
   constructor(private readonly scene:Scene,private readonly fallback:(id:string,enabled:boolean)=>void){}
   sync(group:Group){

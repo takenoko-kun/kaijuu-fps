@@ -7,7 +7,7 @@ import {NullEngine} from "@babylonjs/core/Engines/nullEngine";
 import {Scene} from "@babylonjs/core/scene";
 import {Observable} from "@babylonjs/core/Misc/observable";
 import {PioneerBuildingVisuals} from "../src/rendering/PioneerBuildingVisuals";
-import {pioneerBuildings,pioneerBespokeBuildings} from "../src/world/pioneer-town.js";
+import {pioneerBuildings,pioneerStaticModels,pioneerMonument} from "../src/world/pioneer-town.js";
 
 const origin="https://game-unit-test.invalid";
 Object.defineProperty(globalThis,"location",{value:new URL(origin+"/babylon.html")});
@@ -16,14 +16,15 @@ let release=()=>{};
 const pause=new Promise<void>(r=>{release=r});
 const loads=new Map<string,number>(),fallback=new Map<string,boolean[]>();
 const src=resolve(process.argv[2]??"asset_sources/town-buildings");
-const manifest=JSON.parse(await readFile(resolve(src,"manifest.json"),"utf8")).buildings;
+const assets=JSON.parse(await readFile(resolve(src,"manifest.json"),"utf8"));
+const manifest=[...assets.buildings,...assets.landmarks];
 scene._loadFile=(file,ok,_progress,_offline,ab)=>{
  const req={onCompleteObservable:new Observable<any>(),abort(){}};
  void pause.then(async()=>{
   const url=new URL(String(file),origin);
   assert.equal(url.origin,origin);
   const match=/^\/town-buildings\/([a-z0-9_-]+)\.glb$/.exec(url.pathname);
-  assert(match&&pioneerBespokeBuildings.includes(match[1]),url.href);
+  assert(match&&pioneerStaticModels.includes(match[1]),url.href);
   loads.set(match[1],(loads.get(match[1])??0)+1);
   const b=await readFile(resolve(src,match[1]+".glb"));
   assert(ab);ok(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),url.href);
@@ -35,8 +36,9 @@ const v=new PioneerBuildingVisuals(scene,(id,on)=>{
   if(!fallback.has(id))fallback.set(id,[]);
   fallback.get(id)!.push(on);
 });
-const cases=pioneerBespokeBuildings.map(id=>{
-  const record=pioneerBuildings.find(a=>a[0]===id)!;const a=Number(record[7]),x=Number(record[2]),z=Number(record[3]);
+const cases=pioneerStaticModels.map(id=>{
+  const record=pioneerBuildings.find(a=>a[0]===id);
+  const a=Number(record?.[7]??pioneerMonument.yaw),x=Number(record?.[2]??pioneerMonument.x),z=Number(record?.[3]??pioneerMonument.z);
   return {id,a,x,z,name:"town-building:"+id,m:[Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,x,2.31,z,1]};
 });
 const group=Object.fromEntries(cases.map(c=>[c.name,[{m:c.m}]]));

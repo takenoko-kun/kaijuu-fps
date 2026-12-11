@@ -1,3 +1,8 @@
+import "./game/forge-workshop.css";
+import "./game/debug-reset.css";
+import "./game/material-icons.css";
+import "./game/vehicle-mount.css";
+import "./game/armor-workshop.css";
 import { BabylonRenderer } from "./rendering/BabylonRenderer";
 import { installTone } from "./audio/tone";
 import { connectWorkspace } from "./workspace/bridge";
@@ -7,7 +12,7 @@ async function boot(): Promise<void> {
   installTone();
   Object.assign(window, { CH_CREATE_RENDERER: (options: ConstructorParameters<typeof BabylonRenderer>[0]) => new BabylonRenderer(options) });
   const runtime = await import("./legacy/runtime.js");
-  connectWorkspace(runtime.setWorkspaceActive, true);
+  connectWorkspace(runtime.setWorkspaceActive, true, runtime.setWorkspaceDebug);
 }
 void boot().catch(error => {
   console.error(error);

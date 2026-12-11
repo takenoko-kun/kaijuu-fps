@@ -1,0 +1,30 @@
+.debug-reset-block {
+  margin: 1.25rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.debug-reset-danger {
+  min-height: 42px;
+  border-color: #a7635b;
+  background: #462e2d;
+  color: #ffe0db;
+  font-weight: 650;
+}
+.debug-reset-danger:hover:not(:disabled) {
+  border-color: #e29e90;
+  background: #612e2b;
+}
+#debugResetDialog {
+  width: min(29rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid #a67d73;
+  border-radius: 12px;
+  background: #182426;
+  color: var(--ink);
+  box-shadow: 0 18px 64px #0009;
+}
+#debugResetDialog::backdrop { background: #080e12bb; }
+#debugResetTitle { margin: 0; font-size: 1.15rem; }
+#debugResetWarning { color: #e1dbd4; line-height: 1.65; font-size: .93rem; }
+.debug-reset-actions { display: flex; gap: .6rem; justify-content: flex-end; flex-wrap: wrap; }
+.debug-reset-actions button { min-height: 42px; }

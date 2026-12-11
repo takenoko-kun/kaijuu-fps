@@ -1,3 +1,4 @@
+import { pioneerMonument } from "../world/pioneer-town.js";
 type Point = {x:number; z:number; kind:string; label:string; type:"boss"|"camp"|"landmark"};
 type Region = {id:number; name:string; tag:string; file:string; x:number; z:number;
   minLevel:number; maxLevel:number; accent:string; minHeight:number; maxHeight:number; points:Point[]};
@@ -11,6 +12,7 @@ const pinToggle=element<HTMLInputElement>("show-pins"), gridToggle=element<HTMLI
 const zoomIn=element<HTMLButtonElement>("zoom-in"),zoomOut=element<HTMLButtonElement>("zoom-out"),zoomReset=element<HTMLButtonElement>("zoom-reset");
 const mapHeading=element<HTMLHeadingElement>("map-heading"), mapInfo=element<HTMLParagraphElement>("map-info");
 const markers=element<HTMLDivElement>("points-area"), pointList=element<HTMLUListElement>("point-list");
+const monumentView=element<HTMLElement>("monument-view"),monumentImage=element<HTMLImageElement>("monument-image");
 const num=(v:number)=>new Intl.NumberFormat("ja-JP").format(v);
 const fmt=(v:number)=>String(v).padStart(2,"0");
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
@@ -61,6 +63,10 @@ function aimAt(p:Point,idx:number){
   if(!current)return;
   picked=idx;
   drawPicked();
+  const showMonument=p.kind===pioneerMonument.id;
+  if(showMonument&&!monumentImage.hasAttribute("src"))
+    monumentImage.src=new URL("./town-buildings/"+pioneerMonument.id+"-preview.webp",location.href).href;
+  monumentView.hidden=!showMonument;
   zoom=Math.max(2,zoom);
   px=stage.clientWidth/2-(p.x-current.x)/metresW*baseW*zoom;
   py=stage.clientHeight/2-(p.z-current.z)/metresH*baseH*zoom;
@@ -118,7 +124,7 @@ function layer(){
 }
 function choose(r:Region|null,focusChoice=false){
   if(!atlas)return;
-  current=r;picked=-1;stage.dataset.map=r?String(r.id):"world";
+  current=r;picked=-1;monumentView.hidden=true;stage.dataset.map=r?String(r.id):"world";
   for(const entry of list.querySelectorAll<HTMLButtonElement>(".map-choice")){
     const active=entry.dataset.map===stage.dataset.map;
     entry.setAttribute("aria-current",String(active));

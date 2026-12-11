@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {deflateSync} from "node:zlib";
-import {townFallbackShape} from "../src/world/pioneer-town.js";
+import {pioneerMonument,townFallbackShape} from "../src/world/pioneer-town.js";
 import {source,world} from "./read_world_geometry.mjs";
 import {readFileSync} from "node:fs";
 
@@ -151,7 +151,10 @@ for(const region of Z){
   }
   const points=WORLD_DESIGN[region.i].poi.map(([x,z,kind,label])=>({x:x+region.x,z:z+region.z,kind,label,type:"landmark"}));
   points.unshift({x:region.x,z:region.z,kind:"camp",label:"前線拠点",type:"camp"},{x:region.x,z:bossZ(region),kind:"boss",label:region.names[2],type:"boss"});
-  if(region.i===0)points.unshift({...HOME,kind:"town",label:"開拓者の町",type:"camp"});
+  if(region.i===0)points.unshift(
+    {...HOME,kind:"town",label:"開拓者の町",type:"camp"},
+    {x:HOME.x+pioneerMonument.x,z:HOME.z+pioneerMonument.z,kind:pioneerMonument.id,label:pioneerMonument.label,type:"landmark"}
+  );
   for(const p of points)assert(p.x>=x0&&p.x<x0+CELL&&p.z>=z0&&p.z<z0+CELL,p.label);
   const channel=CHANNELS[region.i];
   if(channel)points.push({x:channel.x,z:channel.z,kind:"bridge",label:"橋",type:"landmark"});

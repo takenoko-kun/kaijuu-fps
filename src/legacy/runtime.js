@@ -1,9 +1,32 @@
+import { WEAPON_CATEGORIES as WEAP } from "../game/weapon-categories";
+import {emptyForgeSelection,navigateForge,renderWeaponWorkshop} from "../game/weapon-workshop-view";
+import {weaponArtAssets} from "../game/weapon-art-assets";
+import { skillIconAssets } from '../game/skill-icon-assets';
 // Imported from v1.4. Renderer and development workspace lifecycle are wired by the Babylon entry.
 
-import {buildPioneerTown,installPioneerGeometry,pioneerGrade,pioneerResidents,withinPioneerStreets} from "../world/pioneer-town.js";
+import {buildPioneerTown,installPioneerGeometry,pioneerGrade,pioneerBuildings,pioneerMonument,pioneerResidents,withinPioneerStreets} from "../world/pioneer-town.js";
 
 import {createResidentLife} from "../world/pioneer-resident-life.js";
 import {CHANNEL as WORKSPACE_CHANNEL} from "../workspace/bridge";
+import {
+  ABILITY_POINTS_PER_LEVEL, availableStatPoints, CRIT_LIMIT,
+  fieldHealRate, FOOT_SPEED_KMH, footSpeedWithModifiersKmh, JUMP_LIMIT, LUCK_LIMIT, normalizeAbilities,
+  STAT_GAIN, travelMaxKmh, weaponInterval, weaponReloadSeconds,
+} from "../game/hunter-balance";
+import {
+ GRID_COLUMNS, GRID_ROOT, GRID_ROWS, migrateSkillRanks, SKILL_BY_ID, SKILL_FAMILIES,
+ SKILL_NODES, rankOf, skillAmount, skillEffect, skillGate,
+} from "../game/skill-grid";
+import {
+ buildWeaponCatalog, hotkeySlot, migrateArsenal, nextQuickSlot, parseSlot, SLOT_COUNT
+} from "../game/weapon-workshop";
+import {
+ makeArmorCatalog, readArmorKit, equippedArmorDefense, forgeArmorItem,
+ getArmorSlotKind, setArmorSlot,
+} from "../game/armor-kit";
+import { renderArmorWorkshop } from "../game/armor-workshop";
+import { BICYCLE, MOUNT_SECONDS, VEHICLES, VEHICLE_ORDER, advanceMountAttempt,
+ readVehicles, startMountAttempt } from "../game/vehicles";
 
 'use strict';
 const $=id=>document.getElementById(id),C=$('view'),TAU=Math.PI*2,CH=128;let LIMIT=384;
@@ -63,10 +86,10 @@ function norm(a){let m=Math.hypot(...a)||1;return a.map(x=>x/m)}function cross(a
 
 'use strict';
 // COLOSSUS HUNTER — world, combat, progression. Units: metres, seconds.
-const rand=(a,b)=>a+(b-a)*Math.random(),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),put=(g,k,...a)=>(g[k]??=[]).push(inst(k,...a)),CELL=896,W=CELL*5,H=CELL*2,CHUNK=128,HOME={x:CELL*.18,z:CELL*.50},TOWN={x:CELL*.18,z:CELL*.50,w:250,l:240,r:76,name:'開拓者の町'},WALK_START=7,WALK_CAP=45,WALK_STEP=.38,SAVE='colossus-hunter-v1',cfg={sens:1,fov:76,quality:1,volume:.65};
+const rand=(a,b)=>a+(b-a)*Math.random(),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),put=(g,k,...a)=>(g[k]??=[]).push(inst(k,...a)),CELL=896,W=CELL*5,H=CELL*2,CHUNK=128,HOME={x:CELL*.18,z:CELL*.50},TOWN={x:CELL*.18,z:CELL*.50,w:250,l:240,r:76,name:'開拓者の町'},SAVE='colossus-hunter-v1',cfg={sens:1,fov:76,quality:1,volume:.65};
 const SHOP=[
 {name:'救急キット',key:'med',desc:'携帯回復アイテム。Gで最大HPの45%を回復。',cost:{shell:3,bone:1,z0:2}},
-{name:'狩人の興奮剤',key:'stim',desc:'Cで使用。30秒間、移動速度とジャンプ力が上昇。',cost:{fang:2,z0:3}},
+{name:'狩人の興奮剤',key:'stim',desc:'Cで使用。30秒間、ジャンプ力と攻撃力が上昇。',cost:{fang:2,z0:3}},
 {name:'修理キット',key:'repair',desc:'Lで使用。乗り物の耐久を60%回復。',cost:{shell:4,bone:4,z0:4}}
 ];
 const Z=[
@@ -82,23 +105,59 @@ const Z=[
 ['未知の領域',1000,9999,'異界蟲','虚空獣','世界を喰らう者','dragon',1000,0x6b7896,0x9b89bd,9,'異界の原初核']
 ].map((v,i)=>({i,name:v[0],min:v[1],max:v[2],names:v.slice(3,6),bossType:v[6],bossSize:v[7],ground:v[8],accent:v[9],theme:v[10],mat:v[11],x:(i<5?i:9-i)*CELL+CELL/2,z:(i<5?0:1)*CELL+CELL/2}));
 const bossZ=z=>z.z-(z.i>=7?-160:Math.min(190,105+z.bossSize*.15));
-const PARTS={shell:'甲殻',fang:'牙',bone:'骨',wing:'翼膜',heart:'心臓',core:'巨獣核',plate:'破壊甲殻',limb:'破壊脚',tail:'破壊尾',horn:'破壊角'};const matName=k=>k.startsWith('z')?Z[+k.slice(1)]?.mat||k:PARTS[k]||k;
-const WEAP=[
-['ハンドガン',14,12,.27,1.05,150,1,.008,0x93a6ac,1,{}],['サブマシンガン',13,32,.09,1.2,145,1,.017,0x7d9a9f,2,{shell:3,fang:2,z0:2}],['アサルトライフル',38,30,.13,1.35,230,1,.010,0x789c8a,10,{shell:8,bone:5,z0:10}],['ショットガン',19,8,.65,1.55,110,7,.062,0xae9876,15,{fang:8,bone:8,z1:5}],['スナイパーライフル',225,5,1.05,1.8,1400,1,.001,0x9fb9cf,25,{bone:12,plate:2,z2:6}],['ガトリングガン',85,100,.065,2.1,260,1,.028,0x8493a4,50,{shell:20,core:2,z3:10}],['ロケットランチャー',1400,3,.95,2.2,500,1,.004,0xd39a68,100,{bone:28,core:3,z4:10}],['レーザーキャノン',900,60,.11,1.85,1000,1,.001,0x9fdbe0,200,{wing:20,core:4,z5:12}],['レールガン',17000,4,1.2,2.4,2400,1,.001,0xceb6ef,350,{plate:12,core:5,z6:14}],['生体超兵器',56000,24,.18,1.7,1800,1,.003,0xe5aa68,500,{heart:20,core:8,z7:18}]
-].map((w,i)=>({i,name:w[0],damage:w[1],mag:w[2],rate:w[3],reload:w[4],range:w[5],pellets:w[6],spread:w[7],color:w[8],lv:w[9],cost:w[10]}));
+const PARTS={shell:'甲殻',fang:'牙',bone:'骨',wing:'翼膜',heart:'心臓',core:'巨獣核',plate:'破壊甲殻',limb:'破壊脚',tail:'破壊尾',horn:'破壊角'};const materialIds=[...Object.keys(PARTS),...Z.map(z=>'z'+z.i)];const matName=k=>k.startsWith('z')?Z[+k.slice(1)]?.mat||k:PARTS[k]||k;
+const ARSENAL=buildWeaponCatalog(WEAP), WEAPON_BY_ID=new Map(ARSENAL.map(w=>[w.id,w]));
+const activeWeapon=()=>WEAPON_BY_ID.get(S.weaponId)??ARSENAL[0];
+const activeWeaponLevel=()=>S.ownedWeapons[activeWeapon().id]||1;
+const forgeBuilding=pioneerBuildings.find(b=>b[0]==='forge');
+const nearForge=()=>{const [, ,x,z,,depth,,yaw]=forgeBuilding;
+ const dx=P.x-(HOME.x+x+Math.sin(yaw)*(depth/2+1)),dz=P.z-(HOME.z+z+Math.cos(yaw)*(depth/2+1));
+ return Math.hypot(dx,dz)<7;
+};
 const ARM=[{name:'ハンター服',def:0,lv:1,cost:{}},...Z.map((z,i)=>({name:z.name+'の装甲',def:Math.round(3+z.min*.75),lv:z.min,cost:{['z'+i]:i?8:4,shell:3+i*3,...(i>2?{core:i-1}:{})}}))];
-const VEH=[{name:'オフロードバイク',speed:45,hp:170,lv:1,cost:{shell:4,fang:2,z0:3},desc:'陸上移動・序盤から製造できる。'}, {name:'装甲バギー',speed:65,hp:500,lv:8,cost:{bone:10,shell:10,z0:12},desc:'耐久力が高い陸上車両。'}, {name:'ホバーバイク',speed:90,hp:800,lv:25,cost:{wing:8,core:1,z2:8},desc:'水上でも速度を維持する浮遊車両。'}, {name:'小型ジェット飛行艇',speed:120,hp:1400,lv:100,cost:{core:3,wing:20,z4:10},desc:'Spaceで上昇・Ctrlで下降。'}];
-const STAT=[['atk','攻撃力','射撃ダメージ'],['def','防御力','被ダメージを軽減'],['hp','体力','最大HP'],['speed','移動速度','最大45km/h'],['jump','ジャンプ力','跳躍の高さ'],['rate','攻撃速度','射撃間隔を短縮'],['reload','装填速度','リロード時間を短縮'],['crit','会心率','クリティカル発生率'],['regen','回復力','非戦闘時の自然回復'],['luck','幸運','追加素材の獲得率']];
-const SK=[['攻撃', [['power','精密射撃','ダメージ +15%',1],['breaker','甲殻破り','部位ダメージ +45%',5],['overkill','巨獣狩り','ボスダメージ +35%',15]]],['防御', [['guard','衝撃吸収','被ダメージ -15%',1],['vital','生命力','最大HP +25%',5],['second','不屈','致死ダメージを一度耐える（60秒）',15]]],['機動', [['double','二段ジャンプ','空中でもう一度跳躍',1],['dash','空中ダッシュ','Qで前方に急加速（3秒）',5],['hover','滑空','H長押しで落下を減速',15]]],['特殊', [['heal','応急処置','Eで最大HPの35%を回復（20秒）',1],['loot','素材鑑定','追加素材 +1個',5],['focus','集中射撃','右クリック時のダメージ +25%',15]]]];
-const initial=()=>({mapRevision:4,pace:100,lv:1,xp:0,sp:0,kp:0,stats:Object.fromEntries(STAT.map(a=>[a[0],0])),skills:{},mat:{},items:{med:0,stim:0,repair:0},buffs:{stim:0},weapons:[1,...Array(9).fill(0)],weapon:0,armor:[1,...Array(10).fill(0)],armorSel:0,vehicles:[false,false,false,false],vehicleHPs:VEH.map(v=>v.hp),veh:0,clears:Array(10).fill(0),discovered:[0],kills:Array(10).fill(0),species:{},parts:{},best:{},quests:Array(10).fill(0),questClaim:Array(10).fill(0),deaths:0,play:0,px:HOME.x,pz:HOME.z+4});
-function load(){try{let d=JSON.parse(localStorage.getItem(SAVE)||'null');if(d&&d.lv>=1&&d.stats&&d.weapons?.length===10){let base=initial();if(d.mapRevision!==4){d.px=HOME.x;d.pz=HOME.z+4;d.mapRevision=4}return {...base,...d,stats:{...base.stats,...d.stats},items:{...base.items,...(d.items||{})},buffs:{...base.buffs,...(d.buffs||{})}}}}catch{}return initial()}
-let S=load();let state='title',tab='stats',sim=0,keys={},fire=false,aim=false,jumpPending=false,joyX=0,joyY=0,mount=-1,vehicleHP=0,hitFlash=0,damageFlash=0,muzzle=0,recoil=0,toastTime=0,recall=0,waypoint=null,shootTimer=0,reloading=0,reloadTotal=1,ammo=WEAP[S.weapon]?.mag||12,lastHit=-100,healCD=0,dashCD=0,secondCD=0,deadTimer=0,notifId=0,worldDirty=true,fxClock=0,fps=60;
+const armorCatalog=makeArmorCatalog(ARM,Z);
+let armorKitOwner=null;
+function armorLoadout(){
+ if(armorKitOwner!==S){S.armorKit=readArmorKit(armorCatalog,S);armorKitOwner=S}
+ return S.armorKit;
+}
+function syncLegacyArmor(){
+ const kit=armorLoadout(),body=armorCatalog.get(kit.equipped.body);
+ S.armor=ARM.map((_,i)=>kit.owned['body-'+i]||0);
+ S.armorSel=body?.legacy??0;
+}
+
+const VEH=VEHICLES;
+const STAT=[
+ ['atk','攻撃力','1ポイントで武器の基礎攻撃力の +0.35%'],
+ ['def','防御力','1ポイントで防御力 +0.2'],
+ ['hp','体力','1ポイントで最大HP +1.2'],
+ ['jump','ジャンプ力','1ポイントで跳躍の高さ +0.024 m'],
+ ['crit','会心率','1ポイントで会心率 +0.04ポイント'],
+ ['luck','幸運','1ポイントで追加素材の獲得率 +0.09ポイント'],
+];
+const initial=()=>{const base={mapRevision:4,pace:100,lv:1,xp:0,sp:0,kp:0,stats:Object.fromEntries(STAT.map(a=>[a[0],0])),skills:{},mat:{},items:{med:0,stim:0,repair:0},buffs:{stim:0},weapons:[1,...Array(9).fill(0)],weapon:0,armor:[1,...Array(10).fill(0)],armorSel:0,...readVehicles({}),clears:Array(10).fill(0),discovered:[0],kills:Array(10).fill(0),species:{},parts:{},best:{},quests:Array(10).fill(0),questClaim:Array(10).fill(0),deaths:0,play:0,px:HOME.x,pz:HOME.z+4};return {...base,...migrateArsenal(base,ARSENAL)}};
+function load(){try{let d=JSON.parse(localStorage.getItem(SAVE)||'null');if(d&&d.lv>=1&&d.stats&&d.weapons?.length===10){let base=initial();if(d.mapRevision!==4){d.px=HOME.x;d.pz=HOME.z+4;d.mapRevision=4}return {...base,...d,...normalizeAbilities(d.stats,d.sp),skills:migrateSkillRanks(d.skills),...readVehicles(d),...migrateArsenal(d,ARSENAL),items:{...base.items,...(d.items||{})},buffs:{...base.buffs,...(d.buffs||{})}}}}catch{}return initial()}
+let S=load();let state='title',tab='stats',sim=0,keys={},fire=false,aim=false,jumpPending=false,joyX=0,joyY=0,mount=-1,vehicleHP=0,hitFlash=0,damageFlash=0,muzzle=0,recoil=0,toastTime=0,recall=0,waypoint=null,shootTimer=0,reloading=0,reloadTotal=1,ammo=activeWeapon().mag,lastHit=-100,healCD=0,dashCD=0,secondCD=0,deadTimer=0,notifId=0,worldDirty=true,fxClock=0,fps=60;
 const P={x:clamp(S.px||HOME.x,2,W-2),z:clamp(S.pz||HOME.z+4,2,H-2),y:0,yaw:0,pitch:-.05,vx:0,vz:0,vy:0,hp:100,ground:true,jumps:0,phase:0,speed:0};let enemies=[],projectiles=[],particles=[],trails=[],floaters=[],deadBodies=[],lastTarget=null,targetPart=null,spawnT=0,saveT=0;const activeBoss=new Map();
-const xpNeed=()=>Math.ceil(28+S.lv*8+Math.pow(S.lv,1.25)*.8),skill=k=>!!S.skills[k],walkMax=()=>Math.min(WALK_CAP,(WALK_START+S.stats.speed*WALK_STEP)*(S.buffs?.stim>0?1.15:1)),maxHP=()=>Math.round((100+S.stats.hp*12)*(skill('vital')?1.25:1)),jumpHeight=()=>Math.min(75,(1.1+S.stats.jump*.24)*(S.buffs?.stim>0?1.18:1)),weaponDamage=()=>WEAP[S.weapon].damage*(1+S.stats.atk*.035)*(1+.16*(S.weapons[S.weapon]-1))*(skill('power')?1.15:1)*(S.buffs?.stim>0?1.08:1),armorDef=()=>ARM[S.armorSel].def*(1+.18*(S.armor[S.armorSel]-1))+S.stats.def*2,critChance=()=>Math.min(.7,.04+S.stats.crit*.004),rate=()=>WEAP[S.weapon].rate/Math.min(3,1+S.stats.rate*.025),reloadTime=()=>WEAP[S.weapon].reload/Math.min(3,1+S.stats.reload*.03),inTown=(x,z,p=0)=>Math.abs(x-TOWN.x)<=TOWN.w/2+p&&Math.abs(z-TOWN.z)<=TOWN.l/2+p,nearBase=()=>Math.hypot(P.x-HOME.x,P.z-HOME.z)<TOWN.r;
-function save(){S.px=P.x;S.pz=P.z;try{localStorage.setItem(SAVE,JSON.stringify(S));return true}catch(e){return false}}
+const xpNeed=()=>Math.ceil(28+S.lv*8+Math.pow(S.lv,1.25)*.8),skill=k=>Boolean(S.skills[k]),effect=(key,fallback)=>skillAmount(S.skills,key,fallback);
+// Keep camera and audio response at a given actual speed unchanged.
+const MOTION_REFERENCE_KMH=45;
+const walkMax=()=>FOOT_SPEED_KMH;
+const maxHP=()=>Math.round((100+S.stats.hp*STAT_GAIN.hp)*(1+effect('vital'))*10)/10;
+const jumpHeight=()=>Math.min(JUMP_LIMIT,(1.1+S.stats.jump*STAT_GAIN.jump)*(S.buffs?.stim>0?1.18:1));
+const weaponDamage=()=>activeWeapon().damage*(1+S.stats.atk*STAT_GAIN.atk)*(1+.16*(activeWeaponLevel()-1))*(1+effect('power'))*(S.buffs?.stim>0?1.08:1);
+const armorDef=()=>equippedArmorDefense(armorCatalog,armorLoadout())+S.stats.def*STAT_GAIN.def;
+const critChance=()=>Math.min(CRIT_LIMIT,.04+S.stats.crit*STAT_GAIN.crit);
+const luckChance=()=>Math.min(LUCK_LIMIT,.06+S.stats.luck*STAT_GAIN.luck);
+const rate=()=>weaponInterval(activeWeapon());
+const reloadTime=(weapon=activeWeapon())=>weaponReloadSeconds(weapon,effect('quickReload'));
+const inTown=(x,z,p=0)=>Math.abs(x-TOWN.x)<=TOWN.w/2+p&&Math.abs(z-TOWN.z)<=TOWN.l/2+p,nearBase=()=>Math.hypot(P.x-HOME.x,P.z-HOME.z)<TOWN.r;
+let debugResetPending=false;
+function save(){if(debugResetPending)return false;S.px=P.x;S.pz=P.z;try{localStorage.setItem(SAVE,JSON.stringify(S));return true}catch(e){return false}}
 function notice(t,important=false){let e=document.createElement('div');e.textContent=t;$('feed').prepend(e);while($('feed').children.length>5)$('feed').lastChild.remove();setTimeout(()=>e.remove(),5500);if(important){$('notif').textContent=t;$('notif').style.opacity=1;toastTime=2.5}}
-function useTownItem(k){S.items??={med:0,stim:0,repair:0};S.buffs??={stim:0};if(k==='med'){if((S.items.med||0)<=0){notice('救急キットがありません');return}if(P.hp>=maxHP()){notice('HPは満タンです');return}S.items.med--;P.hp=Math.min(maxHP(),P.hp+maxHP()*.45);sound.level();notice('救急キットでHPを45%回復',true)}else if(k==='stim'){if((S.items.stim||0)<=0){notice('狩人の興奮剤がありません');return}S.items.stim--;S.buffs.stim=30;notice('30秒間 スピード/ジャンプ/攻撃力アップ',true);sound.level()}else if(k==='repair'){if((S.items.repair||0)<=0){notice('修理キットがありません');return}if(mount<0){notice('乗り物に搭乗中のみ使用できます');return}S.items.repair--;vehicleHP=Math.min(VEH[mount].hp,vehicleHP+VEH[mount].hp*.6);S.vehicleHPs[mount]=vehicleHP;notice('乗り物を修理しました',true);sound.beep(620,.06,.05)}save()}
-function gainXP(n){S.xp+=Math.max(0,Math.floor(n));let l=0;while(S.xp>=xpNeed()){S.xp-=xpNeed();S.lv++;S.sp+=5;S.kp++;l++;if(l>1000)break}if(l){P.hp=maxHP();notice(`LEVEL UP! Lv.${S.lv}　能力 +${l*5} / スキル +${l}`,true);sound.level()}save()}
+function useTownItem(k){S.items??={med:0,stim:0,repair:0};S.buffs??={stim:0};if(k==='med'){if((S.items.med||0)<=0){notice('救急キットがありません');return}if(P.hp>=maxHP()){notice('HPは満タンです');return}S.items.med--;P.hp=Math.min(maxHP(),P.hp+maxHP()*.45);sound.level();notice('救急キットでHPを45%回復',true)}else if(k==='stim'){if((S.items.stim||0)<=0){notice('狩人の興奮剤がありません');return}S.items.stim--;S.buffs.stim=30;notice('30秒間 ジャンプ力・攻撃力アップ',true);sound.level()}else if(k==='repair'){if((S.items.repair||0)<=0){notice('修理キットがありません');return}if(mount<0){notice('乗り物に搭乗中のみ使用できます');return}S.items.repair--;vehicleHP=Math.min(VEH[mount].hp,vehicleHP+VEH[mount].hp*.6);S.vehicleHPs[mount]=vehicleHP;notice('乗り物を修理しました',true);sound.beep(620,.06,.05)}save()}
+function gainXP(n){S.xp+=Math.max(0,Math.floor(n));let l=0;while(S.xp>=xpNeed()){S.xp-=xpNeed();S.lv++;S.sp+=ABILITY_POINTS_PER_LEVEL;S.kp++;l++;if(l>1000)break}if(l){P.hp=maxHP();notice(`LEVEL UP! Lv.${S.lv}　能力 +${l*ABILITY_POINTS_PER_LEVEL} / スキル +${l}`,true);sound.level()}save()}
 function addMat(k,n){S.mat[k]=(S.mat[k]||0)+n}function afford(c){return Object.entries(c).every(([k,v])=>(S.mat[k]||0)>=v)}function spend(c){if(!afford(c))return false;for(let k in c)S.mat[k]-=c[k];return true}
 function zoneAt(x,z){let ix=clamp(Math.floor(x/CELL),0,4),iz=clamp(Math.floor(z/CELL),0,1);return Z[iz?9-ix:ix]}
 function regionDistance(x,z,zr){return Math.hypot(x-zr.x,z-zr.z)}
@@ -456,10 +515,10 @@ function rayEll(o,d,c,r){let q=o.map((v,i)=>(v-c[i])/r[i]),v=d.map((a,i)=>a/r[i]
 function rayBox(o,d,b){let min=[b.x-b.w/2,b.y,b.z-b.l/2],max=[b.x+b.w/2,b.y+b.h,b.z+b.l/2],lo=.03,hi=Infinity;for(let i=0;i<3;i++){if(Math.abs(d[i])<1e-8){if(o[i]<min[i]||o[i]>max[i])return Infinity;continue}let a=(min[i]-o[i])/d[i],c=(max[i]-o[i])/d[i];lo=Math.max(lo,Math.min(a,c));hi=Math.min(hi,Math.max(a,c));if(lo>hi)return Infinity}return lo}
 function rayHit(o,d,range,checkWorld=true){let best={t:range,e:null,p:null};if(checkWorld){for(let b of obstacles){if(Math.hypot(b.x-o[0],b.z-o[2])>range+50)continue;let t=rayBox(o,d,b);if(t<best.t)best={t,e:null,p:null}}if(d[1]<.65){for(let t=2;t<best.t;t+=Math.max(2,Math.min(12,t*.023))){let x=o[0]+d[0]*t,z=o[2]+d[2]*t;if(o[1]+d[1]*t<heightAt(clamp(x,0,W-.01),clamp(z,0,H-.01))){best={t,e:null,p:null};break}}}}
 for(let e of enemies){if(e.dead||dist(P,e)>range+e.size)continue;for(let p of e.spec){if(e.parts[p.id].broken&&p.id!=='shell'&&p.id!=='head')continue;let c=partCenter(e,p),rr=[p.sx,p.sy,p.sz].map(v=>Math.max(.09,v*e.size*.53));let t=rayEll(o,d,c,rr);if(t<best.t)best={t,e,p:p.id}}if(e.parts.shell.broken){let c=partCenter(e,{x:0,y:e.spec[0].y+.10,z:-.1});let t=rayEll(o,d,c,[e.size*.14,e.size*.105,e.size*.18]);if(t<best.t)best={t,e,p:'core'}}}best.at=o.map((v,i)=>v+d[i]*best.t);return best}
-function loot(e){let zr=Z[e.zone],extra=(Math.random()<Math.min(.8,.06+S.stats.luck*.009)?1:0)+(skill('loot')?1:0),n=(e.boss?6:1)+extra;addMat('z'+e.zone,n);addMat('shell',(e.boss?6:1)+extra);addMat('fang',e.boss?4:Math.random()<.75?1:0);addMat('bone',e.boss?7:e.zone>0||Math.random()<.45?1:0);if(['dragon','wasp'].includes(e.type))addMat('wing',e.boss?9:2);if(e.boss){addMat('core',1+Math.floor(e.rank/3));addMat('heart',2+e.zone);addMat('plate',Math.max(1,e.zone));}S.species[e.zone+'-'+(e.boss?'boss':e.index)]=(S.species[e.zone+'-'+(e.boss?'boss':e.index)]||0)+1;S.kills[e.zone]++;if(!e.boss)S.quests[e.zone]++;else {S.clears[e.zone]++;let time=Math.max(.1,sim-(e.started||sim));if(!S.best[e.zone]||time<S.best[e.zone])S.best[e.zone]=time;notice(`巨獣討伐！ ${e.name}　巨獣核 +${1+Math.floor(e.rank/3)}`,true);sound.bossKill()}let xp=Math.round((16+e.lv*7.5)*(e.boss?12:1));notice(`${e.name} 討伐　+${xp} XP / ${zr.mat} ×${n}`);gainXP(xp);save()}
+function loot(e){let zr=Z[e.zone],extra=(Math.random()<luckChance()?1:0)+effect('loot'),n=(e.boss?6:1)+extra;addMat('z'+e.zone,n);addMat('shell',(e.boss?6:1)+extra);addMat('fang',e.boss?4:Math.random()<.75?1:0);addMat('bone',e.boss?7:e.zone>0||Math.random()<.45?1:0);if(['dragon','wasp'].includes(e.type))addMat('wing',e.boss?9:2);if(e.boss){addMat('core',1+Math.floor(e.rank/3));addMat('heart',2+e.zone);addMat('plate',Math.max(1,e.zone));}S.species[e.zone+'-'+(e.boss?'boss':e.index)]=(S.species[e.zone+'-'+(e.boss?'boss':e.index)]||0)+1;S.kills[e.zone]++;if(!e.boss)S.quests[e.zone]++;else {S.clears[e.zone]++;let time=Math.max(.1,sim-(e.started||sim));if(!S.best[e.zone]||time<S.best[e.zone])S.best[e.zone]=time;notice(`巨獣討伐！ ${e.name}　巨獣核 +${1+Math.floor(e.rank/3)}`,true);sound.bossKill()}let xp=Math.round((16+e.lv*7.5)*(e.boss?12:1));notice(`${e.name} 討伐　+${xp} XP / ${zr.mat} ×${n}`);gainXP(xp);save()}
 function burst(at,col,n=8,s=1){for(let i=0;i<n&&particles.length<240;i++)particles.push({x:at[0],y:at[1],z:at[2],vx:rand(-3,3)*s,vy:rand(0,5)*s,vz:rand(-3,3)*s,life:rand(.25,.7),s:rand(.025,.08)*Math.min(5,s),col})}
-function hurtEnemy(e,p,dmg,at){if(e.dead)return;if(!e.started)e.started=sim||.001;e.aggro=true;e.flash=.10;e.hitTime=sim;if(p==='head')dmg*=1.45;if(p==='core')dmg*=2.5;let part=e.parts[p];if(e.boss&&part&&!part.broken){let partDmg=dmg*(skill('breaker')?1.45:1);part.hp=Math.max(0,part.hp-partDmg);if(part.hp<=0){part.broken=true;let mat=p==='shell'?'plate':p==='head'?'horn':p.startsWith('wing')?'wing':p==='tail'?'tail':'limb';addMat(mat,1+Math.floor(e.zone/2));S.parts[mat]=(S.parts[mat]||0)+1;notice(`${e.name}：${partLabels[p]} 破壊！`,true);burst(at,0xbba386,20,Math.min(6,1+e.size*.025));sound.breakPart();if(p==='shell')notice('甲殻の下の弱点が露出した')}}e.hp=Math.max(0,e.hp-dmg);lastTarget=e;targetPart=p;hitFlash=.15;floaters.push({at:at.slice(),n:Math.round(dmg),life:1.0,crit:dmg>weaponDamage()*1.4});burst(at,p==='core'?0xf6c56d:0xc0b18b,4,1);sound.hit();if(e.hp<=0){e.dead=true;e.respawn=sim+25;deadBodies.push({...e,life:7});if(deadBodies.length>10)deadBodies.shift();loot(e);lastTarget=null;hitFlash=.35}else if(e.boss){let st=e.hp/e.max<.25?3:e.hp/e.max<.5?2:e.hp/e.max<.75?1:0;if(st>e.stage){e.stage=st;e.wind=0;e.attack=.6;notice(`${e.name}：${['通常','怒り','暴走','最終'][st]}形態へ！`,true);sound.roar()}}}
-function hurtPlayer(n){if(deadTimer>0||nearBase())return;if(mount>=0){vehicleHP=Math.max(0,vehicleHP-n*.7);S.vehicleHPs[mount]=vehicleHP;if(vehicleHP<=0){S.vehicleBroken=mount;notice('乗り物損傷！ 拠点で修理できます',true);mount=-1;P.vx=P.vz=0;vehicleHP=0;n*=.35}else{lastHit=sim;damageFlash=.5;return}}let val=Math.max(1,n*(100/(100+armorDef()))*(skill('guard')?.85:1));if(P.hp<=val&&skill('second')&&secondCD<=0){P.hp=1;secondCD=60;notice('不屈 発動！',true)}else P.hp=Math.max(0,P.hp-val);lastHit=sim;damageFlash=.75;recall=0;sound.hurt();if(P.hp<=0){deadTimer=2.5;S.deaths++;notice('力尽きた — 拠点へ帰還',true);save()}}
+function hurtEnemy(e,p,dmg,at){if(e.dead)return;if(!e.started)e.started=sim||.001;e.aggro=true;e.flash=.10;e.hitTime=sim;if(p==='head')dmg*=1.45;if(p==='core')dmg*=2.5;let part=e.parts[p];if(e.boss&&part&&!part.broken){let partDmg=dmg*(1+effect('breaker'));part.hp=Math.max(0,part.hp-partDmg);if(part.hp<=0){part.broken=true;let mat=p==='shell'?'plate':p==='head'?'horn':p.startsWith('wing')?'wing':p==='tail'?'tail':'limb';addMat(mat,1+Math.floor(e.zone/2));S.parts[mat]=(S.parts[mat]||0)+1;notice(`${e.name}：${partLabels[p]} 破壊！`,true);burst(at,0xbba386,20,Math.min(6,1+e.size*.025));sound.breakPart();if(p==='shell')notice('甲殻の下の弱点が露出した')}}e.hp=Math.max(0,e.hp-dmg);lastTarget=e;targetPart=p;hitFlash=.15;floaters.push({at:at.slice(),n:Math.round(dmg),life:1.0,crit:dmg>weaponDamage()*1.4});burst(at,p==='core'?0xf6c56d:0xc0b18b,4,1);sound.hit();if(e.hp<=0){e.dead=true;e.respawn=sim+25;deadBodies.push({...e,life:7});if(deadBodies.length>10)deadBodies.shift();loot(e);lastTarget=null;hitFlash=.35}else if(e.boss){let st=e.hp/e.max<.25?3:e.hp/e.max<.5?2:e.hp/e.max<.75?1:0;if(st>e.stage){e.stage=st;e.wind=0;e.attack=.6;notice(`${e.name}：${['通常','怒り','暴走','最終'][st]}形態へ！`,true);sound.roar()}}}
+function hurtPlayer(n){if(deadTimer>0||nearBase())return;cancelMount('damage');if(mount>=0){vehicleHP=Math.max(0,vehicleHP-n*.7);S.vehicleHPs[mount]=vehicleHP;if(vehicleHP<=0){S.vehicleBroken=mount;notice('乗り物損傷！ 拠点で修理できます',true);mount=-1;P.vx=P.vz=0;vehicleHP=0;n*=.35}else{lastHit=sim;damageFlash=.5;return}}let val=Math.max(1,n*(100/(100+armorDef()))*(1-effect('guard')));if(P.hp<=val&&skill('second')&&secondCD<=0){P.hp=1;secondCD=effect('second');notice('不屈 発動！',true)}else P.hp=Math.max(0,P.hp-val);lastHit=sim;damageFlash=.75;recall=0;sound.hurt();if(P.hp<=0){deadTimer=2.5;S.deaths++;notice('力尽きた — 拠点へ帰還',true);save()}}
 function enemyAttack(e){e.impactTime=sim;e.impactKind=e.attackKind;let t=e.attackKind,range=e.attackR||2,d=Math.hypot(P.x-e.attackX,P.z-e.attackZ),height=P.y-heightAt(P.x,P.z),dmg=Math.max(5,(6+e.lv*.43)*(e.boss?1.8:1)*(1+e.stage*.3));if(e.parts.head?.broken)dmg*=.68;if(t==='射撃' || t==='毒弾'){let from=[e.x,e.y+e.size*.50+e.flight,e.z],to=[P.x,P.y+1,P.z],v=norm(to.map((p,i)=>p-from[i])),speed=e.boss?Math.max(18,e.size*.12):9;projectiles.push({x:from[0],y:from[1],z:from[2],vx:v[0]*speed,vy:v[1]*speed,vz:v[2]*speed,r:e.boss?clamp(e.size*.035,.3,10):.24,life:Math.min(9,dist(P,e)/speed+3),damage:dmg,col:e.zone>=6?0xd89d6a:0xadca7d});sound.roar()}else if(d<range&&height<Math.max(3,range*.12))hurtPlayer(dmg);if(t!=='射撃'&&t!=='毒弾'){burst([e.attackX,heightAt(e.attackX,e.attackZ)+.2,e.attackZ],0xc8aa7a,Math.min(22,Math.floor(5+range)),Math.min(5,1+range*.07));sound.impact(e.boss)}e.attack=Math.max(.5,(e.boss?3.7:1.7)/(1+e.stage*.25));e.wind=0;e.attackKind=''}
 function updateEnemies(dt){let safe=nearBase();for(let e of enemies){if(e.dead)continue;let d=dist(e,P);if(d>Math.max(300,e.size*.7+160)){e.aggro=false;continue}e.flash=Math.max(0,e.flash-dt);let eRange=e.boss?Math.max(12,e.size*.55+28):Math.max(14,e.size*4+8);if(!safe&&d<eRange)e.aggro=true;if(safe&&d<40)e.aggro=false;let canFly=['dragon','wasp'].includes(e.type)&&!e.parts.wingL?.broken&&!e.parts.wingR?.broken;e.phase+=dt*(e.aggro?4:1.2);e.flight=lerp(e.flight,canFly?(e.boss?e.size*.035:Math.min(3,e.size*.25))*(1+.35*Math.sin(e.phase)):0,Math.min(1,dt*3));if(e.wind>0){e.wind-=dt;if(e.wind<=0)enemyAttack(e);continue}let dest=e.aggro&&!safe?P:{x:e.homeX+Math.sin(sim*.14+e.id*6)*Math.min(10,e.size*2),z:e.homeZ+Math.cos(sim*.17+e.id*9)*Math.min(10,e.size*2)};let dx=dest.x-e.x,dz=dest.z-e.z,dd=Math.hypot(dx,dz),yaw=Math.atan2(dx,dz);e.yaw+=Math.atan2(Math.sin(yaw-e.yaw),Math.cos(yaw-e.yaw))*Math.min(1,dt*(e.boss?1.2:5));let leg=(e.parts.left?.broken?.5:1)*(e.parts.right?.broken?.5:1),speed=(e.boss?Math.min(17,2.5+e.size*.025):Math.min(13,1.35+e.zone*.9+e.index*.35))*leg*(1+e.stage*.18);let attackDist=e.boss?Math.max(7,e.size*.43+8):Math.max(1.4,e.size*.55+1.0);let ranged=e.boss||['wasp','scorpion','dragon'].includes(e.type);e.attack-=dt;if(e.aggro&&!safe&&e.attack<=0&&(d<attackDist||ranged&&d<eRange*.9)){let kinds=e.boss?['踏みつけ','毒弾',...(!e.parts.tail?.broken&&e.parts.tail?['尾のなぎ払い']:[]),...(e.stage>=2?['衝撃波']:[])]:ranged&&d>attackDist?['毒弾']:['突進'];e.attackKind=kinds[Math.floor(Math.random()*kinds.length)];e.attackR=e.boss?Math.min(55,Math.max(4,e.size*.055+3)*(e.attackKind==='衝撃波'?1.5:1)):Math.max(1.3,e.size*.65+1);e.attackX=P.x;e.attackZ=P.z;e.wind=e.windTotal=e.boss?1.5/(1+e.stage*.13):.64;e.speed=0;if(e.boss)sound.roar();continue}let targetDist=e.aggro?attackDist*.77:1;if(dd>targetDist){let nx=clamp(e.x+dx/dd*speed*dt,2,W-2),nz=clamp(e.z+dz/dd*speed*dt,2,H-2);if(!inTown(nx,nz,6)&&(!collision(nx,nz,e.y,.25)||e.boss)){e.x=nx;e.z=nz;e.speed=speed}else{let a=yaw+Math.PI*.5;e.x=clamp(e.x+Math.sin(a)*speed*dt,2,W-2);e.z=clamp(e.z+Math.cos(a)*speed*dt,2,H-2)}}else e.speed=0;e.y=lerp(e.y,heightAt(e.x,e.z),Math.min(1,dt*4));if(e.boss&&Math.hypot(e.x-e.homeX,e.z-e.homeZ)>Math.max(150,e.size*.22)&&!e.aggro){e.x=lerp(e.x,e.homeX,dt*.2);e.z=lerp(e.z,e.homeZ,dt*.2)}}
 for(let p of projectiles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt;if(Math.hypot(p.x-P.x,p.y-P.y-1,p.z-P.z)<p.r+.55){hurtPlayer(p.damage);p.life=0;burst([p.x,p.y,p.z],p.col,8,2)}if(p.y<heightAt(clamp(p.x,0,W-.01),clamp(p.z,0,H-.01)))p.life=0}projectiles=projectiles.filter(p=>p.life>0)}
@@ -468,37 +527,209 @@ class Sound{constructor(){this.ctx=null;this.step=0;this.beat=0;this.next=0;this
 
 Object.assign(Sound.prototype,{level(){[440,554,659,880].forEach((f,i)=>this.tone(f,f,.26,.10,'triangle',i*.105))},hit(){this.tone(1100,520,.035,.045,'sine')},breakPart(){this.noiseHit(720,.24,.25);this.noiseHit(3000,.18,.14);this.tone(110,32,.28,.22,'triangle')},bossKill(){[130.8,196,261.6,392,523.2].forEach((f,i)=>this.tone(f,f,.8,.075,'triangle',i*.16))},roar(){this.tone(85,29,.6,.12,'sawtooth');this.noiseHit(300,.5,.14,0,0,'lowpass');this.tone(180,60,.43,.06,'triangle')},impact(boss){this.tone(boss?78:140,28,boss?.45:.16,.16,'sine');this.noiseHit(boss?350:750,.22,.13,0,0,'lowpass')},hurt(){this.tone(155,76,.12,.12,'triangle');this.noiseHit(780,.1,.11)}});
 // Locally installed Tone.js: synths are reused instead of allocating per sound.
-class ToneSound extends Sound{constructor(){super();this.ready=false;this.toneIndex=0;this.noiseIndex=0}start(){if(!this.ready){try{let T=window.Tone;this.masterTone=new T.Gain(cfg.volume*.42).toDestination();this.limiter=new T.Limiter(-1).connect(this.masterTone);this.comp=new T.Compressor(-20,4).connect(this.limiter);this.voices=Array.from({length:20},()=>new T.Synth({oscillator:{type:'triangle'},envelope:{attack:.006,decay:.12,sustain:.08,release:.13}}).connect(this.comp));this.noises=Array.from({length:12},()=>{let f=new T.Filter(1800,'bandpass').connect(this.comp),n=new T.NoiseSynth({noise:{type:'white'},envelope:{attack:.004,decay:.12,sustain:0,release:.08}}).connect(f);return {f,n}});this.ready=true;T.start();this.next=T.now()+.15}catch(e){console.warn(e);this.ready=false;super.start()}}else window.Tone.start()}volume(){if(this.ready)this.masterTone.gain.rampTo(cfg.volume*.42,.1);else super.volume()}tone(f,ff,d,v,type='sine',delay=0,pan=0){if(!this.ready){super.tone(f,ff,d,v,type,delay,pan);return}if(state!=='play')return;try{let voice=this.voices[this.toneIndex++%this.voices.length],t=window.Tone.now()+delay;voice.oscillator.type=type;voice.triggerAttackRelease(Math.max(20,f),Math.max(.025,d),t,clamp(v*2,0,.8));voice.frequency.rampTo(Math.max(20,ff),d,t)}catch{}}noiseHit(f,d,v,pan=0,delay=0,type='bandpass'){if(!this.ready){super.noiseHit(f,d,v,pan,delay,type);return}if(state!=='play')return;try{let a=this.noises[this.noiseIndex++%this.noises.length];a.f.type=type;a.f.frequency.value=f;a.n.triggerAttackRelease(Math.max(.03,d),window.Tone.now()+delay,clamp(v*1.5,0,.8))}catch{}}shot(id,pan,v){this.noiseHit(id>5?1200:2300,.13+id*.012,.27*v);this.noiseHit(220,.19,.22*v,pan,0,'lowpass');this.tone(id>5?420:135,42,.16,.18*v,'triangle');this.tone(900,160,.08,.075*v,'sine');this.noiseHit(3600,.1,.055*v,pan,.07)}pause(){if(!this.ready)super.pause()}update(dt,speed,onGround){if(!this.ready){super.update(dt,speed,onGround);return}let T=window.Tone,r=clamp(speed/(WALK_CAP/3.6),0,1);this.step-=dt;if(onGround&&speed>.7&&this.step<=0){this.step=Math.max(.1,.46-speed*.009);this.noiseHit(260+speed*2,.075,.06);this.tone(75,45,.07,.04)}if(T.now()>=this.next){this.next=T.now()+.27;let i=this.beat++%16,root=[55,55,65.406,49][Math.floor(this.beat/16)%4];if(i%4===0){this.tone(92,35,.18,.07+.05*r);this.tone(root,root,.25,.052,'triangle')}if(i%4===2)this.noiseHit(1150,.12,.05);if(i%2===0)this.tone(root*4*[1,1.5,1.2,1.8][i/2%4],root*4,.22,.025,'sine');this.noiseHit(6200,.035,.016+r*.02)}}}
+class ToneSound extends Sound{constructor(){super();this.ready=false;this.toneIndex=0;this.noiseIndex=0}start(){if(!this.ready){try{let T=window.Tone;this.masterTone=new T.Gain(cfg.volume*.42).toDestination();this.limiter=new T.Limiter(-1).connect(this.masterTone);this.comp=new T.Compressor(-20,4).connect(this.limiter);this.voices=Array.from({length:20},()=>new T.Synth({oscillator:{type:'triangle'},envelope:{attack:.006,decay:.12,sustain:.08,release:.13}}).connect(this.comp));this.noises=Array.from({length:12},()=>{let f=new T.Filter(1800,'bandpass').connect(this.comp),n=new T.NoiseSynth({noise:{type:'white'},envelope:{attack:.004,decay:.12,sustain:0,release:.08}}).connect(f);return {f,n}});this.ready=true;T.start();this.next=T.now()+.15}catch(e){console.warn(e);this.ready=false;super.start()}}else window.Tone.start()}volume(){if(this.ready)this.masterTone.gain.rampTo(cfg.volume*.42,.1);else super.volume()}tone(f,ff,d,v,type='sine',delay=0,pan=0){if(!this.ready){super.tone(f,ff,d,v,type,delay,pan);return}if(state!=='play')return;try{let voice=this.voices[this.toneIndex++%this.voices.length],t=window.Tone.now()+delay;voice.oscillator.type=type;voice.triggerAttackRelease(Math.max(20,f),Math.max(.025,d),t,clamp(v*2,0,.8));voice.frequency.rampTo(Math.max(20,ff),d,t)}catch{}}noiseHit(f,d,v,pan=0,delay=0,type='bandpass'){if(!this.ready){super.noiseHit(f,d,v,pan,delay,type);return}if(state!=='play')return;try{let a=this.noises[this.noiseIndex++%this.noises.length];a.f.type=type;a.f.frequency.value=f;a.n.triggerAttackRelease(Math.max(.03,d),window.Tone.now()+delay,clamp(v*1.5,0,.8))}catch{}}shot(id,pan,v){this.noiseHit(id>5?1200:2300,.13+id*.012,.27*v);this.noiseHit(220,.19,.22*v,pan,0,'lowpass');this.tone(id>5?420:135,42,.16,.18*v,'triangle');this.tone(900,160,.08,.075*v,'sine');this.noiseHit(3600,.1,.055*v,pan,.07)}pause(){if(!this.ready)super.pause()}update(dt,speed,onGround){if(!this.ready){super.update(dt,speed,onGround);return}let T=window.Tone,r=clamp(speed/(MOTION_REFERENCE_KMH/3.6),0,1);this.step-=dt;if(onGround&&speed>.7&&this.step<=0){this.step=Math.max(.1,.46-speed*.009);this.noiseHit(260+speed*2,.075,.06);this.tone(75,45,.07,.04)}if(T.now()>=this.next){this.next=T.now()+.27;let i=this.beat++%16,root=[55,55,65.406,49][Math.floor(this.beat/16)%4];if(i%4===0){this.tone(92,35,.18,.07+.05*r);this.tone(root,root,.25,.052,'triangle')}if(i%4===2)this.noiseHit(1150,.12,.05);if(i%2===0)this.tone(root*4*[1,1.5,1.2,1.8][i/2%4],root*4,.22,.025,'sine');this.noiseHit(6200,.035,.016+r*.02)}}}
 const sound=window.Tone?new ToneSound():new Sound();
-const eye=()=>[P.x,P.y+(mount>=0?mount===3?2.4:1.85:1.66),P.z],direction=(yaw=P.yaw,pitch=P.pitch)=>[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];
-function selectWeapon(i){i=+i;if(i<0||i>=WEAP.length||!S.weapons[i])return;S.weapon=i;ammo=WEAP[i].mag;reloading=0;shootTimer=.18;save();notice(WEAP[i].name+' 装備')}
-function cycleWeapon(d=1){let i=S.weapon;for(let n=0;n<10;n++){i=(i+d+10)%10;if(S.weapons[i]){selectWeapon(i);return}}}
-function startReload(){if(mount>=0||reloading>0||ammo===WEAP[S.weapon].mag)return;reloadTotal=reloading=reloadTime();sound.reload()}
-function fireWeapon(){if(mount>=0||deadTimer>0||reloading>0||shootTimer>0)return;if(ammo<=0){startReload();return}const w=WEAP[S.weapon];ammo--;shootTimer=rate();muzzle=.085;recoil=Math.min(.22,recoil+(w.i===4?.11:w.i===6?.14:.032));sound.shot(w.i,0,1);let o=eye(),base=direction(),range=w.range,used=new Map(),dmg=weaponDamage()*(aim&&skill('focus')?1.25:1);for(let i=0;i<w.pellets;i++){let spread=w.spread*(aim?.42:1)*(1+P.speed*.013),d=direction(P.yaw+rand(-spread,spread),clamp(P.pitch+rand(-spread,spread),-1.52,1.52)),hit=rayHit(o,d,range);let critical=Math.random()<critChance(),amt=dmg*(critical?2:1)*(hit.e?.boss&&skill('overkill')?1.35:1);if(hit.e)hurtEnemy(hit.e,hit.p,amt,hit.at);else if(hit.t<range)burst(hit.at,0xbaa990,3,.7);if(w.i===6){for(let e of enemies)if(!e.dead&&e!==hit.e&&Math.hypot(e.x-hit.at[0],e.y+e.size*.3-hit.at[1],e.z-hit.at[2])<8+e.size*.3)hurtEnemy(e,'shell',amt*.52,[e.x,e.y+e.size*.32,e.z]);burst(hit.at,0xe6b775,22,2.4)}if(w.i===8&&hit.e){let next=rayHit(hit.at.map((v,j)=>v+d[j]*(hit.e.size*.72+1)),d,Math.max(0,range-hit.t));if(next.e&&next.e!==hit.e)hurtEnemy(next.e,next.p,amt*.65,next.at)}if(i<3&&trails.length<45)trails.push({a:o.map((v,j)=>v+d[j]*.85),b:hit.at,life:w.i>=7?.13:.065,col:w.color,width:w.i>=7?.11:.026})}if(ammo<=0)startReload()}
-function tryMount(){if(deadTimer>0)return;if(mount>=0){mount=-1;P.y=Math.max(P.y,heightAt(P.x,P.z));P.vx=P.vz=0;P.vy=0;notice('降車しました');sound.beep(330,.12,.06);return}if(!S.vehicles[S.veh]){let i=S.vehicles.findIndex(v=>v);if(i<0){notice('拠点の乗り物工房でバイクを製造してください');return}S.veh=i}if(S.vehicleHPs[S.veh]<=0&&!nearBase()){notice('乗り物が損傷しています。拠点へ帰還してください');return}if(S.veh<2&&waterAt(P.x,P.z)){notice('この乗り物は陸上でのみ使用できます');return}mount=S.veh;vehicleHP=nearBase()?VEH[mount].hp:S.vehicleHPs[mount];P.vx=P.vz=0;P.vy=0;P.y=Math.max(P.y,heightAt(P.x,P.z));reloading=0;fire=false;notice(VEH[mount].name+' に乗車');sound.beep(220,.22,.08)}
+const eye=()=>[P.x,P.y+(mount>=0?mount===3?2.4:mount===BICYCLE?1.66:1.85:1.66),P.z],direction=(yaw=P.yaw,pitch=P.pitch)=>[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];
+const storedAmmo=new Map();
+function selectWeapon(id){
+ const w=WEAPON_BY_ID.get(id);if(!w||!S.ownedWeapons[id]||S.weaponId===id)return;
+ storedAmmo.set(S.weaponId,ammo);S.weapon=w.i;S.weaponId=id;
+ ammo=storedAmmo.get(id)??w.mag;reloading=0;shootTimer=Math.max(shootTimer,.18);
+ save();notice(w.name+' 装備');hud();
+}
+const forgeHint=$('forgeHint'), hotbar=$('huntQuick');
+let forgeSelection=emptyForgeSelection(), pickedQuick=null, hotbarSignature='';
+const showForgeHint=()=>{forgeHint.hidden=state!=='play'||mount>=0||deadTimer>0||Boolean(residentPartner)||!nearForge()};
+function entryLabel(value){
+ if(!value)return '空き';
+ const [type,id]=value.split('/');
+ return type==='weapon'?WEAPON_BY_ID.get(id)?.name??'空き':type==='vehicle'?VEH[id]?.name??'空き':SHOP.find(a=>a.key===id)?.name??'空き';
+}
+function entryCount(value){return value?.startsWith('item/')?S.items[value.split('/')[1]]||0:null}
+function slotKey(i){return i===9?'0':String(i+1)}
+function renderHotbar(){
+ showForgeHint();
+ hotbar.hidden=state!=='play';
+ const signature=JSON.stringify([S.quickActive,S.quickSlots,S.items]);
+ if(signature===hotbarSignature)return;
+ hotbarSignature=signature;
+ hotbar.innerHTML=S.quickSlots.map((value,i)=>{
+  const text=entryLabel(value),count=entryCount(value);
+  return `<button type="button" data-action="play-slot:${i}" title="${i+1}枠（キー${slotKey(i)}）: ${text}。同じ枠を再度押すか、Xで使用。" aria-label="クイックスロット ${i+1}: ${text}" class="${i===S.quickActive?'on':''}"><span class="quick-num">${i+1}</span><span>${text}${count===null?'':' ×'+count}</span></button>`;
+ }).join('');
+}
+function selectQuick(i){
+ // Weapons switch immediately. Tools and vehicles require an explicit second press or X.
+ const alreadySelected=S.quickActive===i;
+ activateQuick(i,alreadySelected);
+}
+function activateQuick(i,use){
+ if(!Number.isInteger(i)||i<0||i>=SLOT_COUNT||state!=='play'||deadTimer>0||residentPartner)return;
+ S.quickActive=i;
+ const value=parseSlot(S.quickSlots[i],S.ownedWeapons,S.vehicles);
+ if(value){
+  const [kind,id]=value.split('/');
+  if(kind==='weapon'){if(use&&mount>=0)tryMount();selectWeapon(id)}
+  else if(use&&kind==='item')useTownItem(id);
+  else if(use&&kind==='vehicle')tryMount(Number(id));
+ }
+ renderHotbar();save();
+}
+function cycleQuick(delta){activateQuick(nextQuickSlot(S.quickSlots,S.quickActive,delta),false)}
+function setQuickSlot(index,entry,swapFrom=null){
+ if(!Number.isInteger(index)||index<0||index>=SLOT_COUNT)return false;
+ if(entry!==null&&!parseSlot(entry,S.ownedWeapons,S.vehicles))return false;
+ if(swapFrom!==null&&Number.isInteger(swapFrom)&&swapFrom>=0&&swapFrom<SLOT_COUNT&&S.quickSlots[swapFrom]===entry){
+  S.quickSlots[swapFrom]=S.quickSlots[index];
+ }
+ S.quickSlots[index]=entry;save();return true;
+}
+forgeHint.onclick=()=>{if(state==='play'&&nearForge()&&mount<0)openMenu('gear')};
+hotbar.addEventListener('wheel',e=>{if(state==='play'){e.preventDefault();cycleQuick(e.deltaY)}},{passive:false});
+function startReload(){if(mount>=0||reloading>0||ammo===activeWeapon().mag)return;reloadTotal=reloading=reloadTime();sound.reload()}
+function fireWeapon(){if(mount>=0||deadTimer>0||reloading>0||shootTimer>0)return;if(ammo<=0){startReload();return}const w=activeWeapon();ammo--;shootTimer=rate();muzzle=.085;recoil=Math.min(.22,recoil+(w.i===4?.11:w.i===6?.14:.032));sound.shot(w.i,0,1);let o=eye(),base=direction(),range=w.range,used=new Map(),dmg=weaponDamage()*(1+(aim?effect('focus'):0));for(let i=0;i<w.pellets;i++){let spread=w.spread*(aim?.42:1)*(1+P.speed*.013),d=direction(P.yaw+rand(-spread,spread),clamp(P.pitch+rand(-spread,spread),-1.52,1.52)),hit=rayHit(o,d,range);let critical=Math.random()<critChance(),amt=dmg*(critical?2:1)*(1+(hit.e?.boss?effect('overkill'):0));if(hit.e)hurtEnemy(hit.e,hit.p,amt,hit.at);else if(hit.t<range)burst(hit.at,0xbaa990,3,.7);if(w.i===6){for(let e of enemies)if(!e.dead&&e!==hit.e&&Math.hypot(e.x-hit.at[0],e.y+e.size*.3-hit.at[1],e.z-hit.at[2])<8+e.size*.3)hurtEnemy(e,'shell',amt*.52,[e.x,e.y+e.size*.32,e.z]);burst(hit.at,0xe6b775,22,2.4)}if(w.i===8&&hit.e){let next=rayHit(hit.at.map((v,j)=>v+d[j]*(hit.e.size*.72+1)),d,Math.max(0,range-hit.t));if(next.e&&next.e!==hit.e)hurtEnemy(next.e,next.p,amt*.65,next.at)}if(i<3&&trails.length<45)trails.push({a:o.map((v,j)=>v+d[j]*.85),b:hit.at,life:w.i>=7?.13:.065,col:w.color,width:w.i>=7?.11:.026})}if(ammo<=0)startReload()}
+let mountAttempt=null;
+const mountStatus=$('mountStatus'),mountCountdown=$('mountCountdown'),mountProgress=$('mountProgressFill');
+const MOUNT_REASON={
+ movement:'動いたため乗車を中止しました',damage:'被弾したため乗車を中止しました',
+ inactive:'操作を中断したため乗車を中止しました',
+ location:'この乗り物は陸上でのみ使用できます',
+ unavailable:'乗り物が損傷しています。拠点へ帰還してください',
+};
+function mountMotionKey(code){return ['KeyW','KeyA','KeyS','KeyD','Space'].includes(code)}
+function mountConditions(id){
+ const v=VEH[id],land=v?.kind==='land';
+ return {active:state==='play'&&workspaceActive&&!residentPartner&&!deadTimer&&!recall&&P.hp>0,
+  available:Boolean(v&&S.vehicles[id]&&(S.vehicleHPs[id]>0||nearBase())),
+  accessible:!land||!waterAt(P.x,P.z)||onDeck(P.x,P.z,P.y),
+  movingInput:keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||keys.Space||jumpPending||dashTime>0||Math.hypot(joyX,joyY)>.06,
+  ground:P.ground,x:P.x,y:P.y,z:P.z,vx:P.vx,vy:P.vy,vz:P.vz};
+}
+function updateMountStatus(){
+ mountStatus.hidden=!mountAttempt;
+ if(!mountAttempt)return;
+ const text=`${VEH[mountAttempt.id].name}に乗車準備… ${mountAttempt.remaining.toFixed(1)} 秒`;
+ if(mountCountdown.textContent!==text)mountCountdown.textContent=text;
+ mountProgress.style.transform=`scaleX(${1-mountAttempt.remaining/MOUNT_SECONDS})`;
+}
+function cancelMount(reason){
+ if(!mountAttempt)return;
+ mountAttempt=null;updateMountStatus();
+ if(reason)notice(MOUNT_REASON[reason]);
+}
+function tryMount(requested){
+ if(state!=='play'||!workspaceActive||residentPartner||deadTimer>0||P.hp<=0)return;
+ let id=requested??S.veh;
+ if(mount>=0){
+  const same=requested==null||requested===mount;
+  const moving=Math.hypot(P.vx,P.vy,P.vz)>.10||!P.ground;
+  mount=-1;P.y=Math.max(P.y,heightAt(P.x,P.z));P.vx=P.vz=P.vy=0;
+  notice('降車しました');sound.beep(330,.12,.06);
+  if(same)return;
+  if(moving){notice('停車してから新しい乗り物に乗ってください');return}
+ }
+ if(recall>0||mountAttempt)return;
+ if(!S.vehicles[id]){
+  id=VEHICLE_ORDER.find(i=>S.vehicles[i]);
+  if(id===undefined){notice('拠点の乗り物工房で乗り物を製造してください');return}
+ }
+ const result=startMountAttempt(null,id,mountConditions(id));
+ if(result.phase==='cancel'){
+  notice(result.reason==='movement'?'足を止めてから乗車してください':MOUNT_REASON[result.reason]);return;
+ }
+ S.veh=id;mountAttempt=result.attempt;updateMountStatus();
+ if(waitingForMouse())lock();
+}
+function tickMountAttempt(dt){
+ if(!mountAttempt)return;
+ const result=advanceMountAttempt(mountAttempt,dt,mountConditions(mountAttempt.id));
+ if(result.phase==='cancel'){cancelMount(result.reason);return}
+ if(result.phase==='pending'){mountAttempt=result.attempt;updateMountStatus();return}
+ mount=result.id;mountAttempt=null;updateMountStatus();
+ vehicleHP=nearBase()?VEH[mount].hp:S.vehicleHPs[mount];
+ P.vx=P.vz=P.vy=0;P.y=Math.max(P.y,heightAt(P.x,P.z));reloading=0;fire=false;
+ notice(VEH[mount].name+' に乗車');sound.beep(220,.22,.08);save();
+}
 function repair(){delete S.vehicleBroken;S.vehicleHPs=VEH.map(v=>v.hp);vehicleHP=mount>=0?VEH[mount].hp:0;save()}
-function goBase(reason='拠点に帰還しました'){P.x=HOME.x;P.z=HOME.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;P.yaw=0;P.pitch=-.04;P.hp=maxHP();P.ground=true;mount=-1;deadTimer=0;recall=0;reloading=0;ammo=WEAP[S.weapon].mag;lastTarget=null;targetPart=null;repair();worldDirty=true;updateWorld(true);notice(reason,true);save()}
-function warpTo(i){let zr=Z[i];if(!S.discovered.includes(i))return;P.x=zr.x;P.z=zr.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;P.yaw=0;P.pitch=-.04;mount=-1;recall=0;lastTarget=null;worldDirty=true;updateWorld(true);ensureBosses();save();notice(zr.name+' に転送',true);resume()}
-function beginRecall(){if(recall>0||deadTimer>0)return;recall=2.5;notice('拠点帰還：2.5秒間ダメージを受けないこと')}
-function abilityHeal(){if(!skill('heal')){notice('スキル「応急処置」を解放してください');return}if(healCD>0){notice('応急処置：再使用まで '+Math.ceil(healCD)+'秒');return}if(P.hp>=maxHP())return;P.hp=Math.min(maxHP(),P.hp+maxHP()*.35);healCD=20;sound.level();notice('応急処置 +35% HP',true)}
-let gunAimBlend=0,gunSpin=0,gunSwayX=0;let dashTime=0;function abilityDash(){if(!skill('dash')){notice('空中ダッシュをスキルツリーで解放できます');return}if(dashCD>0||mount>=0)return;dashCD=3;dashTime=.5;let f=direction(P.yaw,0),v=walkMax()/3.6;P.vx=f[0]*v;P.vz=f[2]*v;P.vy=Math.max(0,P.vy);sound.jump()}
-function stepPlayer(dt){let z=zoneAt(P.x,P.z),i=z.i;if(!S.discovered.includes(i)&&dist(P,z)<85){S.discovered.push(i);notice(`転送地点発見：${z.name}`,true);save()}if(nearBase()){P.hp=maxHP();if(mount>=0)vehicleHP=VEH[mount].hp;S.vehicleHPs=VEH.map(v=>v.hp);delete S.vehicleBroken}if(deadTimer>0){deadTimer-=dt;if(deadTimer<=0)goBase('拠点に帰還 — 成長・素材はそのまま');return}
+function goBase(reason='拠点に帰還しました'){cancelMount();P.x=HOME.x;P.z=HOME.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;P.yaw=0;P.pitch=-.04;P.hp=maxHP();P.ground=true;mount=-1;deadTimer=0;recall=0;reloading=0;storedAmmo.clear();ammo=activeWeapon().mag;lastTarget=null;targetPart=null;repair();worldDirty=true;updateWorld(true);notice(reason,true);save()}
+function warpTo(i){let zr=Z[i];if(!S.discovered.includes(i))return;cancelMount('inactive');P.x=zr.x;P.z=zr.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;P.yaw=0;P.pitch=-.04;mount=-1;recall=0;lastTarget=null;worldDirty=true;updateWorld(true);ensureBosses();save();notice(zr.name+' に転送',true);resume()}
+function beginRecall(){if(recall>0||deadTimer>0)return;cancelMount('inactive');recall=2.5;notice('拠点帰還：2.5秒間ダメージを受けないこと')}
+function abilityHeal(){if(!skill('heal')){notice('スキル「応急処置」を解放してください');return}if(healCD>0){notice('応急処置：再使用まで '+Math.ceil(healCD)+'秒');return}if(P.hp>=maxHP())return;P.hp=Math.min(maxHP(),P.hp+maxHP()*effect('heal'));healCD=20;sound.level();notice('応急処置 +'+Math.round(effect('heal')*100)+'% HP',true)}
+let gunAimBlend=0,gunSpin=0,gunSwayX=0;let dashTime=0,glideHoldTime=0,gliding=false;
+const GLIDE_HOLD_SECONDS=.15;
+function footMovementFactor(){
+ return (aim?.66:1)*(keys.ControlLeft||keys.ControlRight?.45:1)*(waterAt(P.x,P.z)&&!onDeck(P.x,P.z,P.y)?.48:1);
+}
+function footDashActive(){return mount<0&&dashTime>0}
+function abilityDash(){
+ if(mount>=0||deadTimer>0||recall>0||dashCD>0)return;
+ if(!skill('dash')){notice('スキルツリーで「ダッシュ」を解放できます');return}
+ cancelMount('movement');dashCD=effect('dash');dashTime=.5;
+ const f=direction(P.yaw,0),v=footSpeedWithModifiersKmh(footMovementFactor(),true)/3.6;
+ P.vx=f[0]*v;P.vz=f[2]*v;P.vy=Math.max(0,P.vy);sound.jump();
+}
+function stepPlayer(dt){gliding=false;let z=zoneAt(P.x,P.z),i=z.i;if(!S.discovered.includes(i)&&dist(P,z)<85){S.discovered.push(i);notice(`転送地点発見：${z.name}`,true);save()}if(nearBase()){P.hp=maxHP();if(mount>=0)vehicleHP=VEH[mount].hp;S.vehicleHPs=VEH.map(v=>v.hp);delete S.vehicleBroken}if(deadTimer>0){deadTimer-=dt;if(deadTimer<=0)goBase('拠点に帰還 — 成長・素材はそのまま');return}
 healCD=Math.max(0,healCD-dt);dashCD=Math.max(0,dashCD-dt);secondCD=Math.max(0,secondCD-dt);dashTime=Math.max(0,dashTime-dt);if(recall>0){recall-=dt;if(recall<=0){goBase();return}}
-if(sim-lastHit>4)P.hp=Math.min(maxHP(),P.hp+(1.2+S.stats.regen*.6)*dt);let max=(mount>=0?VEH[mount].speed:walkMax())*clamp(S.pace||100,40,100)/100,vmax=max/3.6*(mount>=0&&!(keys.ShiftLeft||keys.ShiftRight)?.67:1)*(aim&&mount<0?.66:1)*(mount<0&&(keys.ControlLeft||keys.ControlRight)?.45:1)*(mount<0&&waterAt(P.x,P.z)&&!onDeck(P.x,P.z,P.y)?.48:1),forward=(keys.KeyW?1:0)-(keys.KeyS?1:0)+joyY,side=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joyX,mag=Math.hypot(forward,side);if(mag>1){forward/=mag;side/=mag}let f=direction(P.yaw,0),r=[Math.cos(P.yaw),0,Math.sin(P.yaw)],tx=(f[0]*forward+r[0]*side)*vmax,tz=(f[2]*forward+r[2]*side)*vmax;if(dashTime>0&&mount<0){tx=f[0]*vmax;tz=f[2]*vmax}let accel=(mount>=0?2.1:6.5),k=1-Math.exp(-accel*dt);P.vx=lerp(P.vx,tx,k);P.vz=lerp(P.vz,tz,k);let s=Math.hypot(P.vx,P.vz),cap=max/3.6;if(s>cap){P.vx*=cap/s;P.vz*=cap/s}let n=Math.max(1,Math.ceil(s*dt/.6)),dx=P.vx*dt/n,dz=P.vz*dt/n;for(let j=0;j<n;j++){let nx=clamp(P.x+dx,1,W-1),nz=clamp(P.z+dz,1,H-1);if(mount===3||(!(mount>=0&&mount<2&&waterAt(nx,P.z)&&!onDeck(nx,P.z,P.y))&&!collision(nx,P.z,P.y,mount>=0?.8:.30)))P.x=nx;else P.vx=0;if(mount===3||(!(mount>=0&&mount<2&&waterAt(P.x,nz)&&!onDeck(P.x,nz,P.y))&&!collision(P.x,nz,P.y,mount>=0?.8:.30)))P.z=nz;else P.vz=0}P.speed=Math.hypot(P.vx,P.vz);let lake=onDeck(P.x,P.z,P.y)?null:waterAt(P.x,P.z),terrain=heightAt(P.x,P.z),ground=floorAt(P.x,P.z,P.y+Math.max(.22,-P.vy*dt));if(lake){if(mount>=2){terrain=Math.max(terrain,lake.y);ground=Math.max(ground,lake.y)}else if(mount<0){terrain=Math.max(terrain,lake.y-1.1);ground=Math.max(ground,lake.y-1.1)}}let prevGround=P.ground;
-if(mount===3){let asc=(keys.Space||jumpPending?1:0)-(keys.ControlLeft||keys.ControlRight?1:0);P.y=clamp(P.y+asc*28*dt,terrain+2,terrain+240);P.vy=0;P.ground=false;jumpPending=false}else{if(jumpPending){if(mount<0&&(P.ground||skill('double')&&P.jumps<2)){P.vy=Math.sqrt(2*9.81*jumpHeight());P.ground=false;P.jumps++;sound.jump()}jumpPending=false}let float=mount===2?.75:0;if(mount>=0){P.y=lerp(P.y,Math.max(terrain,ground)+float,Math.min(1,dt*8));P.ground=true;P.vy=0}else{if(P.ground&&P.y<=terrain+.8){P.y=Math.max(P.y,terrain);ground=Math.max(ground,terrain)}if(!P.ground||P.y>ground+.12){P.vy-=9.81*dt;if(skill('hover')&&keys.KeyH&&P.vy<0)P.vy=Math.max(-2.4,P.vy);P.y+=P.vy*dt;if(P.y<=ground&&P.vy<=0){P.y=ground;P.vy=0;P.ground=true;P.jumps=0}}else{P.y=ground;P.ground=true;P.vy=0;P.jumps=0}}}if(!prevGround&&P.ground&&mount<0)sound.land();P.phase+=dt*(2+P.speed*1.65);if(P.speed>.6&&P.ground&&mount<0&&Math.random()<dt*Math.min(22,P.speed*2))burst([P.x,lake?lake.y:P.y+.08,P.z],lake?0xbcd9e1:0xa89c7a,1,.25);if(lake&&mount===2&&P.speed>2&&Math.random()<dt*Math.min(50,P.speed))burst([P.x,lake.y+.08,P.z],0xc4e3e6,3,.4);
-shootTimer=Math.max(0,shootTimer-dt);if(reloading>0){reloading-=dt;if(reloading<=0){reloading=0;ammo=WEAP[S.weapon].mag;sound.beep(530,.055,.04)}}if(fire)fireWeapon();muzzle=Math.max(0,muzzle-dt);recoil*=Math.exp(-dt*12);gunAimBlend=lerp(gunAimBlend,aim?1:0,1-Math.exp(-dt*16));gunSpin=(gunSpin+dt*(S.weapon===5&&fire?21:2.1))%TAU;gunSwayX*=Math.exp(-dt*13);hitFlash=Math.max(0,hitFlash-dt);damageFlash=Math.max(0,damageFlash-dt*1.6);if(toastTime>0){toastTime-=dt;if(toastTime<=0)$('notif').style.opacity=0}sound.update(dt,P.speed,P.ground&&mount<0)}
-function tick(dt){residentLife.update(dt,P,null);sim+=dt;S.play+=dt;ENV.clock=sim;S.buffs??={stim:0};if(S.buffs.stim>0)S.buffs.stim=Math.max(0,S.buffs.stim-dt);stepPlayer(dt);spawnUpdate(dt);if(deadTimer<=0)updateEnemies(dt);for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=9.81*dt;p.life-=dt}particles=particles.filter(p=>p.life>0);for(let t of trails)t.life-=dt;trails=trails.filter(t=>t.life>0);for(let a of floaters){a.life-=dt;a.at[1]+=dt*.7}floaters=floaters.filter(a=>a.life>0).slice(-30);for(let a of deadBodies)a.life-=dt;deadBodies=deadBodies.filter(a=>a.life>0&&dist(a,P)<500);saveT+=dt;if(saveT>=10){saveT=0;save()}}
-function scoped(){return mount<0&&aim&&S.weapon===4}function camera(){let o=eye(),d=direction(),r=clamp(P.speed/(WALK_CAP/3.6),0,1);if(P.ground&&mount<0)o[1]+=Math.sin(P.phase*2)*.018*r;let fov=scoped()?2*Math.atan(Math.tan(cfg.fov*Math.PI/360)/5)*180/Math.PI:aim&&mount<0?cfg.fov*.80:cfg.fov+Math.min(12,r*7);return{eye:o,target:o.map((v,i)=>v+d[i]),fov}}
+let healRate=fieldHealRate(effect('fieldRegen'),sim-lastHit);if(healRate>0)P.hp=Math.min(maxHP(),P.hp+healRate*dt);let max=travelMaxKmh(VEH[mount]?.speed,S.pace),landVehicle=VEH[mount]?.kind==='land',footDash=footDashActive(),vmax=(mount>=0?max*((keys.ShiftLeft||keys.ShiftRight)?1:.67):footSpeedWithModifiersKmh(footMovementFactor(),footDash))/3.6,forward=(keys.KeyW?1:0)-(keys.KeyS?1:0)+joyY,side=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joyX,mag=Math.hypot(forward,side);if(mag>1){forward/=mag;side/=mag}let f=direction(P.yaw,0),r=[Math.cos(P.yaw),0,Math.sin(P.yaw)],tx=(f[0]*forward+r[0]*side)*vmax,tz=(f[2]*forward+r[2]*side)*vmax;if(footDash){tx=f[0]*vmax;tz=f[2]*vmax}let accel=(mount>=0?2.1:6.5),k=1-Math.exp(-accel*dt);P.vx=lerp(P.vx,tx,k);P.vz=lerp(P.vz,tz,k);let s=Math.hypot(P.vx,P.vz),cap=(footDash?footSpeedWithModifiersKmh(1,true):max)/3.6;if(s>cap){P.vx*=cap/s;P.vz*=cap/s}let n=Math.max(1,Math.ceil(s*dt/.6)),dx=P.vx*dt/n,dz=P.vz*dt/n;for(let j=0;j<n;j++){let nx=clamp(P.x+dx,1,W-1),nz=clamp(P.z+dz,1,H-1);if(mount===3||(!(landVehicle&&waterAt(nx,P.z)&&!onDeck(nx,P.z,P.y))&&!collision(nx,P.z,P.y,mount>=0?.8:.30)))P.x=nx;else P.vx=0;if(mount===3||(!(landVehicle&&waterAt(P.x,nz)&&!onDeck(P.x,nz,P.y))&&!collision(P.x,nz,P.y,mount>=0?.8:.30)))P.z=nz;else P.vz=0}P.speed=Math.hypot(P.vx,P.vz);let lake=onDeck(P.x,P.z,P.y)?null:waterAt(P.x,P.z),terrain=heightAt(P.x,P.z),ground=floorAt(P.x,P.z,P.y+Math.max(.22,-P.vy*dt));if(lake){if(VEH[mount]?.kind==='hover'||VEH[mount]?.kind==='air'){terrain=Math.max(terrain,lake.y);ground=Math.max(ground,lake.y)}else if(mount<0){terrain=Math.max(terrain,lake.y-1.1);ground=Math.max(ground,lake.y-1.1)}}let prevGround=P.ground;
+if(mount===3){
+ let asc=(keys.Space||jumpPending?1:0)-(keys.ControlLeft||keys.ControlRight?1:0);
+ P.y=clamp(P.y+asc*28*dt,terrain+2,terrain+240);P.vy=0;P.ground=false;jumpPending=false;
+}else{
+ if(jumpPending){
+  if(mount<0&&(P.ground||skill('double')&&P.jumps<2)){
+   P.jumps=P.ground?1:P.jumps+1;
+   P.vy=Math.sqrt(2*9.81*jumpHeight());P.ground=false;sound.jump();
+  }
+  jumpPending=false;
+ }
+ if(mount>=0){
+  const float=mount===2?.75:0;
+  P.y=lerp(P.y,Math.max(terrain,ground)+float,Math.min(1,dt*8));P.ground=true;P.vy=0;
+ }else{
+  if(P.ground&&P.y<=terrain+.8){P.y=Math.max(P.y,terrain);ground=Math.max(ground,terrain)}
+  if(!P.ground||P.y>ground+.12){
+   P.vy-=9.81*dt;
+   // The second press can become a hold; a quick jump tap never starts gliding.
+   glideHoldTime=!P.ground&&P.jumps===2&&keys.Space&&skill('hover')?glideHoldTime+dt:0;
+   gliding=glideHoldTime>=GLIDE_HOLD_SECONDS&&P.vy<0;
+   if(gliding)P.vy=Math.max(-effect('hover'),P.vy);
+   P.y+=P.vy*dt;
+   if(P.y<=ground&&P.vy<=0){P.y=ground;P.vy=0;P.ground=true;P.jumps=0}
+  }else{P.y=ground;P.ground=true;P.vy=0;P.jumps=0}
+ }
+}
+if(P.ground||mount>=0){glideHoldTime=0;gliding=false}if(!prevGround&&P.ground&&mount<0)sound.land();P.phase+=dt*(2+P.speed*1.65);if(P.speed>.6&&P.ground&&mount<0&&Math.random()<dt*Math.min(22,P.speed*2))burst([P.x,lake?lake.y:P.y+.08,P.z],lake?0xbcd9e1:0xa89c7a,1,.25);if(lake&&mount===2&&P.speed>2&&Math.random()<dt*Math.min(50,P.speed))burst([P.x,lake.y+.08,P.z],0xc4e3e6,3,.4);
+shootTimer=Math.max(0,shootTimer-dt);if(reloading>0){reloading-=dt;if(reloading<=0){reloading=0;ammo=activeWeapon().mag;sound.beep(530,.055,.04)}}if(fire)fireWeapon();muzzle=Math.max(0,muzzle-dt);recoil*=Math.exp(-dt*12);gunAimBlend=lerp(gunAimBlend,aim?1:0,1-Math.exp(-dt*16));gunSpin=(gunSpin+dt*(S.weapon===5&&fire?21:2.1))%TAU;gunSwayX*=Math.exp(-dt*13);hitFlash=Math.max(0,hitFlash-dt);damageFlash=Math.max(0,damageFlash-dt*1.6);if(toastTime>0){toastTime-=dt;if(toastTime<=0)$('notif').style.opacity=0}sound.update(dt,P.speed,P.ground&&mount<0)}
+function tick(dt){residentLife.update(dt,P,null);sim+=dt;S.play+=dt;ENV.clock=sim;S.buffs??={stim:0};if(S.buffs.stim>0)S.buffs.stim=Math.max(0,S.buffs.stim-dt);stepPlayer(dt);spawnUpdate(dt);if(deadTimer<=0)updateEnemies(dt);tickMountAttempt(dt);for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=9.81*dt;p.life-=dt}particles=particles.filter(p=>p.life>0);for(let t of trails)t.life-=dt;trails=trails.filter(t=>t.life>0);for(let a of floaters){a.life-=dt;a.at[1]+=dt*.7}floaters=floaters.filter(a=>a.life>0).slice(-30);for(let a of deadBodies)a.life-=dt;deadBodies=deadBodies.filter(a=>a.life>0&&dist(a,P)<500);saveT+=dt;if(saveT>=10){saveT=0;save()}}
+function scoped(){return mount<0&&aim&&S.weapon===4}function camera(){let o=eye(),d=direction(),r=clamp(P.speed/(MOTION_REFERENCE_KMH/3.6),0,1);if(P.ground&&mount<0)o[1]+=Math.sin(P.phase*2)*.018*r;let fov=scoped()?2*Math.atan(Math.tan(cfg.fov*Math.PI/360)/5)*180/Math.PI:aim&&mount<0?cfg.fov*.80:cfg.fov+Math.min(12,r*7);return{eye:o,target:o.map((v,i)=>v+d[i]),fov}}
 // v1.1: high-detail first-person presentation. All shapes/textures are original and procedural.
 function weaponBevel(tile,bevel=.09){let m=new MeshData();let ring=(z,s)=>[[-.5+bevel,-.5], [.5-bevel,-.5],[.5,-.5+bevel],[.5,.5-bevel],[.5-bevel,.5],[-.5+bevel,.5],[-.5,.5-bevel],[-.5,-.5+bevel]].map(([x,y])=>[x*s,y*s,z]);let a=ring(-.5,.84),b=ring(-.46,1),c=ring(.46,1),d=ring(.5,.84);for(let j=0;j<8;j++){let k=(j+1)%8;m.quad(a[j],a[k],b[k],b[j],tile,[.90,.90,.90]);m.quad(b[j],b[k],c[k],c[j],tile);m.quad(c[j],c[k],d[k],d[j],tile,[.92,.92,.92]);m.tri([0,0,-.5],a[k],a[j],tile,[[.5,.5],[0,1],[1,1]]);m.tri([0,0,.5],d[j],d[k],tile,[[.5,.5],[0,1],[1,1]])}return m.finish()}
 function weaponTube(tile,n=24,hollow=false){let m=new MeshData();let pt=(a,r,z)=>[Math.cos(a)*r,Math.sin(a)*r,z];for(let i=0;i<n;i++){let a=i/n*TAU,b=(i+1)/n*TAU,p=pt(a,.5,-.5),q=pt(b,.5,-.5),r=pt(b,.5,.5),s=pt(a,.5,.5);m.quad(p,q,r,s,tile);let ri=hollow?.31:0,ia=pt(a,ri,.5),ib=pt(b,ri,.5),ja=pt(a,ri,-.5),jb=pt(b,ri,-.5);if(hollow){m.quad(s,r,ib,ia,tile,[.85,.85,.85]);m.quad(q,p,ja,jb,tile);m.quad(ia,ib,jb,ja,10,[.16,.16,.16]);}else{m.tri([0,0,.5],s,r,tile,[[.5,.5],[0,1],[1,1]]);m.tri([0,0,-.5],q,p,tile,[[.5,.5],[0,1],[1,1]])}}return m.finish()}
 function weaponTaper(tile){let m=new MeshData();let rings=[[-.5,.40,.35],[-.32,.48,.45],[.27,.50,.46],[.5,.27,.30]];for(let j=0;j<rings.length-1;j++)for(let i=0;i<12;i++){let p=(r,t)=>[Math.cos(t)*r[1],Math.sin(t)*r[2],r[0]],a=i*TAU/12,b=(i+1)*TAU/12;m.quad(p(rings[j],a),p(rings[j],b),p(rings[j+1],b),p(rings[j+1],a),tile)}for(let i=0;i<12;i++)for(let k of [0,rings.length-1]){let r=rings[k],a=i*TAU/12,b=(i+1)*TAU/12;m.tri([0,0,r[0]],[Math.cos(a)*r[1],Math.sin(a)*r[2],r[0]],[Math.cos(b)*r[1],Math.sin(b)*r[2],r[0]],tile,[[.5,.5],[0,1],[1,1]])}return m.finish()}
 Object.assign(GEO,{wSteel:weaponBevel(12),wPaint:weaponBevel(15),wPoly:weaponBevel(10),wRubber:weaponBevel(5,.15),wCloth:weaponTaper(6),wGlove:weaponTaper(3),wLens:weaponTube(14,32),wBore:weaponTube(12,32,true),wRing:weaponTube(12,24,true),wScrew:weaponTube(12,12),wGlow:weaponBevel(13),wGold:weaponTube(8,16),wBio:weaponTaper(15),wFlash:weaponTaper(13)});
-function viewWeapon(cam){if(scoped()||deadTimer>0)return{};let g={},f=norm(cam.target.map((v,i)=>v-cam.eye[i])),r=norm([-f[2],0,f[0]]),u=cross(r,f),id=S.weapon,w=WEAP[id];let progress=reloading>0?clamp(1-reloading/reloadTotal,0,1):0,lower=reloading>0?Math.sin(Math.PI*progress):0,aimT=gunAimBlend,move=clamp(P.speed/12.5,0,1),bob=P.ground?Math.sin(P.phase)*.014*move:0,sway=gunSwayX*.014+Math.cos(P.phase*.5)*.006*move,offset=lerp(.265,0,aimT)+sway,vert=lerp(-.27,-.178,aimT)+bob-lower*.11,pitch=recoil*.95+lower*.34,roll=lower*.27+gunSwayX*.023;let fireCycle=clamp(shootTimer/Math.max(.001,rate()),0,1),kick=recoil*(id===4||id===6?1:.70),rr=r,uu=u,ff=f;
+function viewWeapon(cam){if(scoped()||deadTimer>0)return{};let g={},f=norm(cam.target.map((v,i)=>v-cam.eye[i])),r=norm([-f[2],0,f[0]]),u=cross(r,f),id=S.weapon,w=activeWeapon();let progress=reloading>0?clamp(1-reloading/reloadTotal,0,1):0,lower=reloading>0?Math.sin(Math.PI*progress):0,aimT=gunAimBlend,move=clamp(P.speed/12.5,0,1),bob=P.ground?Math.sin(P.phase)*.014*move:0,sway=gunSwayX*.014+Math.cos(P.phase*.5)*.006*move,offset=lerp(.265,0,aimT)+sway,vert=lerp(-.27,-.178,aimT)+bob-lower*.11,pitch=recoil*.95+lower*.34,roll=lower*.27+gunSwayX*.023;let fireCycle=clamp(shootTimer/Math.max(.001,rate()),0,1),kick=recoil*(id===4||id===6?1:.70),rr=r,uu=u,ff=f;
 const rot=(x,y,z,rx=0,ry=0,rz=0)=>{let a=Math.cos(rx),b=Math.sin(rx),c=Math.cos(ry),d=Math.sin(ry),e=Math.cos(rz),h=Math.sin(rz);let Y=y*a-z*b,Z=y*b+z*a,X=x*c+Z*d;Z=-x*d+Z*c;return [X*e-Y*h,X*h+Y*e,Z]};
 const wp=(p)=>{let q=rot(...p,pitch,0,roll);return cam.eye.map((v,i)=>v+rr[i]*(q[0]+offset)+uu[i]*(q[1]+vert)+ff[i]*(q[2]-kick))};
 function part(k,x,y,z,ww,h,d,col,rx=0,ry=0,rz=0){let pos=wp([x,y,z]),axes=[[ww,0,0],[0,h,0],[0,0,d]].map(a=>rot(...rot(...a,rx,ry,rz),pitch,0,roll)).map(q=>rr.map((v,i)=>v*q[0]+uu[i]*q[1]+ff[i]*q[2]));(g[k]??=[]).push({key:k,m:[...axes[0],0,...axes[1],0,...axes[2],0,...pos,1],c:rgb(col)})}
-const Pn=(...a)=>part('wPaint',...a),Mt=(...a)=>part('wSteel',...a),Pl=(...a)=>part('wPoly',...a),Rb=(...a)=>part('wRubber',...a),Tu=(...a)=>part('wBore',...a),Ri=(...a)=>part('wRing',...a),Sc=(...a)=>part('wScrew',...a),Gl=(...a)=>part('wGlow',...a);const dark=0x333b42,steel=0x8c969e,black=0x22272b,poly=0x343b38,paint=[0x65737b,0x58666c,0x777c60,0x6c5140,0x71808d,0x64717d,0x877a54,0x647a85,0x796d91,0x917057][id];
+const Pn=(...a)=>part('wPaint',...a),Mt=(...a)=>part('wSteel',...a),Pl=(...a)=>part('wPoly',...a),Rb=(...a)=>part('wRubber',...a),Tu=(...a)=>part('wBore',...a),Ri=(...a)=>part('wRing',...a),Sc=(...a)=>part('wScrew',...a),Gl=(...a)=>part('wGlow',...a);const dark=0x333b42,steel=0x8c969e,black=0x22272b,poly=0x343b38,paint=w.legacy?[0x65737b,0x58666c,0x777c60,0x6c5140,0x71808d,0x64717d,0x877a54,0x647a85,0x796d91,0x917057][id]:w.color;
+if(mount===BICYCLE){
+ offset=0;vert=-.20;pitch=roll=kick=0;
+ const teal=0x427e76,chrome=0x70868e;
+ Mt(0,-.075,.62,.52,.027,.027,chrome);
+ for(const d of [-1,1]){
+  Rb(d*.27,-.071,.62,.13,.041,.044,black);
+  Mt(d*.245,-.056,.68,.115,.011,.027,steel,0,d*.13,0);
+  Mt(d*.052,-.36,.92,.028,.39,.026,teal,-.23,0,0);
+ }
+ Pn(0,-.23,.60,.054,.33,.10,teal,-.23,0,0);
+ Mt(0,-.09,.62,.085,.035,.09,steel);
+ Pl(0,-.33,.72,.058,.056,.46,teal,-.37,0,0);
+ Ri(0,-.53,1.03,.47,.47,.035,black,0,Math.PI/2,0);
+ Sc(0,-.53,1.03,.09,.09,.10,chrome,0,Math.PI/2,0);
+ for(let i=0;i<6;i++)Mt(0,-.53,1.03,.007,.40,.006,chrome,P.phase+i*Math.PI/6,0,0);
+ Gl(0,-.026,.625,.096,.024,.07,0xd3bd6f);
+ return g;
+}
 if(mount>=0){Pl(0,-.15,.70,.67,.29,.6,0x657e80);for(let s of [-1,1]){Rb(s*.28,.03,.59,.17,.08,.22,black);Mt(s*.20,-.025,.64,.20,.05,.10,steel)}Pn(0,.03,.64,.48,.07,.14,dark);part('wLens',0,.08,.75,.23,.10,.023,0x6eaab5);Gl(0,.085,.736,.08,.025,.006,0x73ecd8);return g}
 function screw(x,y,z,s=.015){Sc(x,y,z,s,s,.008,steel,0,Math.PI/2);Pl(x+(x>0?.004:-.004),y,z,.004,s*.70,.002,black)}
 function rails(z0,z1,y,wid=.12){Mt(0,y-.012,(z0+z1)/2,wid,.026,z1-z0,dark);let n=Math.ceil((z1-z0)/.034);for(let i=0;i<n;i++)Mt(0,y,z0+(i+.5)*(z1-z0)/n,wid+.015,.018,.016,0x626c72)}
@@ -511,7 +742,22 @@ function stock(z=.22,wid=.12){Pl(0,.020,z,wid,.12,.23,poly);Mt(0,.064,z+.03,wid*
 function irons(zRear,zFront,y=.135){Mt(0,y,zRear,.11,.026,.040,dark);for(let s of [-1,1])Pl(s*.037,y+.020,zRear,.022,.045,.045,black);Mt(0,y,zFront,.065,.025,.038,dark);Mt(0,y+.032,zFront,.012,.045,.013,steel);Gl(0,y+.05,zFront,.013,.008,.01,0xe6f7b7)}
 function barrel(z,len,diam=.06,col=steel){Mt(0,.04,z,diam*.96,diam*.96,len,col);Tu(0,.04,z,diam,diam,len,dark);Tu(0,.04,z+len*.47,diam*1.3,diam*1.3,.055,steel);Tu(0,.04,z+len*.53,diam*.82,diam*.82,.014,0x20282c)}
 let tip=1.1,tipY=.04,magPos=null,supportZ=.74;
-if(id===0){let slide=fireCycle*.045;Pn(0,.056,.53-slide,.115,.102,.36,paint);Mt(0,.103,.53-slide,.10,.018,.32,steel);Pl(0,-.015,.51,.113,.048,.31,black);Tu(0,.045,.69,.049,.049,.15,steel);Tu(0,.045,.752,.064,.064,.025,dark);for(let s of [-1,1])for(let j=0;j<8;j++)Mt(s*.058,.057,.385+j*.017-slide,.007,.080,.007,dark,0,0,.10);Mt(.059,.062,.545-slide,.009,.044,.092,black);Mt(.064,.060,.55-slide,.010,.019,.044,steel);grip(0,-.145,.425,.215,-.28);guard(.55);magPos=magazine(.423,-.222,.12,.086,-.28);irons(.39-slide,.68-slide,.116);tip=.78;tipY=.045;supportZ=.49;}
+if(w.id==='revolver'){
+ Pn(0,.007,.48,.115,.115,.28,paint);Mt(0,.08,.56,.10,.039,.26,steel);
+ part('wScrew',0,.04,.54,.139,.139,.122,steel);
+ barrel(.72,.30,.052);irons(.43,.84,.11);grip(0,-.118,.402,.17,-.31);guard(.49);tip=.89;supportZ=.62;
+}
+else if(w.id==='p90'){
+ Pn(0,.033,.48,.182,.145,.46,paint);Pl(0,-.058,.43,.169,.081,.34,dark);
+ Pn(0,.105,.58,.15,.047,.27,steel);barrel(.82,.20,.041);grip(0,-.13,.47,.14,-.36);
+ irons(.43,.76,.17);tip=.92;supportZ=.67;
+}
+else if(w.id==='vector'){
+ receiver(.53,.22,.128);Pn(0,-.070,.56,.143,.171,.20,paint);
+ stock(.24,.103);barrel(.77,.12,.044);grip(0,-.105,.42,.15,-.13);
+ magPos=magazine(.61,-.182,.21,.08,-.22);irons(.46,.67,.143);tip=.86;supportZ=.65;
+}
+else if(id===0){let slide=fireCycle*.045;Pn(0,.056,.53-slide,.115,.102,.36,paint);Mt(0,.103,.53-slide,.10,.018,.32,steel);Pl(0,-.015,.51,.113,.048,.31,black);Tu(0,.045,.69,.049,.049,.15,steel);Tu(0,.045,.752,.064,.064,.025,dark);for(let s of [-1,1])for(let j=0;j<8;j++)Mt(s*.058,.057,.385+j*.017-slide,.007,.080,.007,dark,0,0,.10);Mt(.059,.062,.545-slide,.009,.044,.092,black);Mt(.064,.060,.55-slide,.010,.019,.044,steel);grip(0,-.145,.425,.215,-.28);guard(.55);magPos=magazine(.423,-.222,.12,.086,-.28);irons(.39-slide,.68-slide,.116);tip=.78;tipY=.045;supportZ=.49;}
 else if(id===1){receiver(.56,.30,.139);stock(.235,.104);Pn(0,.028,.79,.134,.115,.25,paint);vents(.70,4,.030,.070);rails(.45,.91,.137,.10);barrel(.98,.24,.046);Tu(0,.04,1.09,.080,.080,.11,black);grip(0,-.13,.45);guard(.56);magPos=magazine(.66,-.176,.25,.091,.12);irons(.45,.89,.16);tip=1.16;supportZ=.84;}
 else if(id===2){receiver(.56,.39,.15);stock(.205,.13);Pn(0,.031,.90,.151,.132,.40,paint);rails(.39,1.08,.139,.105);vents(.77,7,.039,.078);barrel(1.20,.31,.051);for(let j=0;j<3;j++)Ri(0,.04,1.12+j*.045,.070,.070,.023,dark);grip(0,-.14,.43);guard(.54);magPos=magazine(.69,-.19,.28,.105,.20);irons(.44,1.07,.163);tip=1.38;supportZ=.94;}
 else if(id===3){receiver(.54,.33,.17);stock(.20,.14);Tu(0,.04,1.02,.088,.088,.66,steel);Tu(0,-.055,.94,.077,.077,.57,dark);let pump=lower*.12+fireCycle*.10;Rb(0,-.043,.94-pump,.17,.14,.26,0x705b46);for(let j=0;j<10;j++)Pn(0,-.04,.82+j*.026-pump,.18,.148,.012,0x997651);grip(0,-.15,.43,.20);guard(.55);Mt(0,.102,.54,.16,.028,.28,steel);irons(.43,1.26,.109);tip=1.36;supportZ=.94-pump;}
@@ -546,38 +792,265 @@ function drawFX(cam){let cv=$('fx'),c=cv.getContext('2d'),w=cv.width,h=cv.height
 for(let a of floaters){let p=project(a.at,m,w,h);if(!p)continue;c.globalAlpha=Math.min(1,a.life*2);c.fillStyle=a.crit?'#ffce84':'#f5f5e8';c.font=`bold ${a.crit?19*s:14*s}px Arial`;c.textAlign='center';c.shadowColor='#151916';c.shadowBlur=3;c.fillText(a.n,p[0],p[1]-(1-a.life)*18*s);c.shadowBlur=0;c.globalAlpha=1}
 if(scoped()){let r=Math.min(h*.44,w*.43);c.fillStyle='#03090af9';c.beginPath();c.rect(0,0,w,h);c.arc(x,y,r,0,TAU,true);c.fill('evenodd');c.strokeStyle='#26332e';c.lineWidth=7*s;c.beginPath();c.arc(x,y,r,0,TAU);c.stroke();c.save();c.beginPath();c.arc(x,y,r-5*s,0,TAU);c.clip();c.lineWidth=1.4*s;c.strokeStyle='#25332d';c.beginPath();c.moveTo(x-r,y);c.lineTo(x+r,y);c.moveTo(x,y-r);c.lineTo(x,y+r);for(let i=-5;i<=5;i++){let d=i*r/12;c.moveTo(x-5*s,y+d);c.lineTo(x+5*s,y+d);c.moveTo(x+d,y-5*s);c.lineTo(x+d,y+5*s)}c.stroke();c.restore();c.fillStyle='#e5f1e2';c.font=`bold ${12*s}px Arial`;c.textAlign='center';c.fillText('5× OPTICAL',x,y-r+25*s)}else if(mount<0){let gap=(aim?4:7+Math.min(6,P.speed*.18))*s,l=7*s;c.strokeStyle='#f1f8e8';c.lineWidth=1.6*s;c.shadowColor='#000';c.shadowBlur=3;c.beginPath();c.moveTo(x-gap-l,y);c.lineTo(x-gap,y);c.moveTo(x+gap,y);c.lineTo(x+gap+l,y);c.moveTo(x,y-gap-l);c.lineTo(x,y-gap);c.moveTo(x,y+gap);c.lineTo(x,y+gap+l);c.stroke();c.shadowBlur=0;c.fillStyle='#fff';c.fillRect(x-.7*s,y-.7*s,1.4*s,1.4*s)}if(hitFlash>0){c.strokeStyle=hitFlash>.22?'#f6c072':'#fff';c.lineWidth=2*s;c.beginPath();for(let i of [-1,1])for(let j of [-1,1]){c.moveTo(x+i*5*s,y+j*5*s);c.lineTo(x+i*12*s,y+j*12*s)}c.stroke()}if(reloading>0){let prog=1-reloading/reloadTotal;c.fillStyle='#101b20c9';c.fillRect(x-60*s,y+43*s,120*s,5*s);c.fillStyle='#e8c689';c.fillRect(x-60*s,y+43*s,120*s*prog,5*s);c.font=`bold ${11*s}px Meiryo`;c.textAlign='center';c.fillText('RELOADING',x,y+37*s)}if(deadTimer>0){c.fillStyle='#0c161baf';c.fillRect(0,0,w,h);c.fillStyle='#f0e2c7';c.font=`bold ${30*s}px Meiryo`;c.textAlign='center';c.fillText('拠点へ帰還中… '+Math.ceil(deadTimer),x,y)}if(recall>0){c.fillStyle='#192922cc';c.fillRect(x-90*s,y+75*s,180*s,6*s);c.fillStyle='#b9d4a4';c.fillRect(x-90*s,y+75*s,180*s*(1-recall/2.5),6*s)}}
 function radar(){const c=$('radar').getContext('2d'),w=168,s=w/(mount>=0?560:240),tx=x=>w/2+(x-P.x)*s,tz=z=>w/2+(z-P.z)*s,zr=zoneAt(P.x,P.z);c.fillStyle='#192b2a';c.fillRect(0,0,w,w);c.strokeStyle='#6a897338';for(let i=0;i<4;i++){c.beginPath();c.arc(w/2,w/2,20*(i+1),0,TAU);c.stroke()}for(let p of PATHS){if(p.zone!==zr.i&&Math.abs(Z[p.zone].x-P.x)>CELL&&Math.abs(Z[p.zone].z-P.z)>CELL)continue;c.strokeStyle=p.main?'#ccb68b90':'#9b97726b';c.lineWidth=p.main?2:1;c.beginPath();p.points.forEach((q,i)=>i?c.lineTo(tx(q.x),tz(q.z)):c.moveTo(tx(q.x),tz(q.z)));c.stroke()}for(let [u,v] of WORLD_DESIGN[zr.i].poi){let x=tx(zr.x+u),z=tz(zr.z+v);if(x>=0&&z>=0&&x<w&&z<w){c.fillStyle='#edd3a0';c.fillRect(x-2,z-2,4,4)}}for(let ch of activeChunks)for(let b of ch.boxes){if(Math.abs(b.x-P.x)>w/s/2+30||Math.abs(b.z-P.z)>w/s/2+30)continue;c.fillStyle='#82917f65';c.fillRect(tx(b.x-b.w/2),tz(b.z-b.l/2),Math.max(1,b.w*s),Math.max(1,b.l*s))}for(let e of enemies){if(e.dead)continue;let x=tx(e.x),z=tz(e.z);if(x<0||z<0||x>w||z>w)continue;c.fillStyle=e.boss?'#edb96a':'#df846a';c.beginPath();c.arc(x,z,e.boss?4:2.5,0,TAU);c.fill()}let x=tx(zr.x),z=tz(zr.z);c.fillStyle='#add1a3';if(x>=0&&z>=0&&x<w&&z<w)c.fillRect(x-3,z-3,6,6);if(waypoint){let q=Z[waypoint.i],dx=q.x-P.x,dz=q.z-P.z,l=Math.hypot(dx,dz)||1,k=Math.min(s,73/l);c.fillStyle='#e7c78b';c.beginPath();c.arc(w/2+dx*k,w/2+dz*k,4,0,TAU);c.fill()}c.save();c.translate(w/2,w/2);c.rotate(P.yaw);c.fillStyle='#ecf4e5';c.beginPath();c.moveTo(0,-7);c.lineTo(5,5);c.lineTo(0,3);c.lineTo(-5,5);c.closePath();c.fill();c.restore();c.fillStyle='#c9d8c8';c.font='9px Arial';c.fillText('N',w/2-3,10)}
-function hud(){let zr=zoneAt(P.x,P.z),w=WEAP[S.weapon],max=mount>=0?VEH[mount].speed:walkMax();$('zoneNum').textContent=String(zr.i+1).padStart(2,'0');$('regionName').textContent=zr.name;let landmark=WORLD_DESIGN[zr.i].poi.find(([x,z])=>Math.hypot(P.x-zr.x-x,P.z-zr.z-z)<38);$('regionName').title=WORLD_DESIGN[zr.i].tag+(landmark?' / '+landmark[3]:'');$('zoneLevel').textContent='推奨 Lv.'+zr.min+(zr.max===9999?' 以上':'–'+zr.max)+(S.clears[zr.i]?' / 上位 '+S.clears[zr.i]:'');$('level').textContent='Lv.'+S.lv;$('xpText').textContent=`${Math.floor(S.xp).toLocaleString()} / ${xpNeed().toLocaleString()} XP`;$('xpFill').style.width=clamp(S.xp/xpNeed()*100,0,100)+'%';$('points').textContent=`能力 ${S.sp} / スキル ${S.kp}`;$('hpText').textContent=`${Math.ceil(P.hp).toLocaleString()} / ${maxHP().toLocaleString()}`;$('hpFill').style.width=clamp(P.hp/maxHP()*100,0,100)+'%';$('speed').textContent=Math.round(P.speed*3.6);$('moveLabel').textContent=mount>=0?VEH[mount].name:P.ground?'HUNTER / GROUND':'HUNTER / AIRBORNE';$('maxSpeed').textContent='MAX '+max.toFixed(0)+' km/h';$('vehicleHud').textContent=mount>=0?`車体 ${Math.max(0,Math.ceil(vehicleHP))} / ${VEH[mount].hp}　射撃は降車後`:'ジャンプ '+jumpHeight().toFixed(1)+'m';$('playerStats').textContent=`攻撃 ${Math.round(weaponDamage())}　防御 ${Math.round(armorDef())}　討伐 ${S.kills.reduce((a,b)=>a+b,0)}　KIT ${S.items?.med||0}/${S.items?.stim||0}/${S.items?.repair||0}`;$('weaponName').textContent=w.name+(S.weapons[S.weapon]>1?' +'+(S.weapons[S.weapon]-1):'');$('ammo').textContent=mount>=0?'—':String(ammo).padStart(2,'0');$('ammoRest').textContent=reloading>0?' / 装填中':' / ∞';$('weaponStats').textContent=`威力 ${Math.round(weaponDamage())}${w.pellets>1?' × '+w.pellets:''}　射程 ${w.range}m`;$('weaponSlots').textContent='1–0 武器 / ホイール切替';$('fps').textContent=Math.round(fps)+' FPS';let target=rayHit(eye(),direction(),Math.max(w.range,450),false);let t=target.e||lastTarget;if(t?.dead||t&&dist(t,P)>Math.max(400,t.size+200))t=null;if(!t){let q=enemies.filter(e=>e.boss&&e.aggro&&!e.dead).sort((a,b)=>dist(a,P)-dist(b,P))[0];if(q)t=q}if(t){$('target').style.display='block';$('targetType').textContent=t.boss?'COLOSSUS / '+['通常形態','怒り形態','暴走形態','最終形態'][t.stage]:'TARGET';$('targetName').textContent='Lv.'+t.lv+' '+t.name+(t.boss?`（${t.size}m級）`:'');$('targetHp').style.width=clamp(t.hp/t.max*100,0,100)+'%';$('targetHpText').textContent=Math.ceil(t.hp).toLocaleString()+' / '+t.max.toLocaleString();let p=target.e===t?target.p:targetPart,part=t.parts[p];$('targetPart').textContent=t.boss?(p==='core'?'弱点露出：ダメージ ×2.5':part?`${partLabels[p]}　${part.broken?'破壊済み':Math.ceil(part.hp)+' / '+part.max}`:'部位を狙って破壊せよ'):''}else $('target').style.display='none';let need=3+Math.min(12,S.questClaim[zr.i]*2),q=S.quests[zr.i];$('questSmall').textContent=`${zr.name}の討伐依頼 ${Math.min(q,need)}/${need} 体`+(q>=need?' ／ 拠点で報告':'')+(waypoint?`　目標：${Z[waypoint.i].name} ${Math.round(dist(P,Z[waypoint.i]))}m`:'');let danger=enemies.filter(e=>e.wind>0&&e.aggro&&!e.dead&&dist(e,P)<Math.max(45,e.size*.7+50)).sort((a,b)=>dist(a,P)-dist(b,P))[0];$('danger').textContent=danger?`⚠ ${danger.name}：${danger.attackKind} に注意！`:'';$('hint').style.display=nearBase()||recall>0?'block':'none';$('hint').textContent=recall>0?'拠点転送まで '+recall.toFixed(1)+'秒':'開拓者の町 — 工房・物資店・訓練所・討伐窓口 [I / Tab / J]  /  F 会話  /  G救急 C興奮剤 L修理';radar()}
-const TABS=[['stats','能力'],['skills','スキル'],['gear','武器工房'],['armor','防具工房'],['vehicle','乗り物'],['shop','物資店'],['materials','保管庫'],['map','世界地図'],['quest','討伐依頼'],['book','図鑑'],['settings','設定'],['debug','デバッグ']];
+function hud(){let zr=zoneAt(P.x,P.z),w=activeWeapon(),max=mount>=0?VEH[mount].speed:footSpeedWithModifiersKmh(1,footDashActive());$('zoneNum').textContent=String(zr.i+1).padStart(2,'0');$('regionName').textContent=zr.name;let landmark=WORLD_DESIGN[zr.i].poi.find(([x,z])=>Math.hypot(P.x-zr.x-x,P.z-zr.z-z)<38);$('regionName').title=WORLD_DESIGN[zr.i].tag+(landmark?' / '+landmark[3]:'');$('zoneLevel').textContent='推奨 Lv.'+zr.min+(zr.max===9999?' 以上':'–'+zr.max)+(S.clears[zr.i]?' / 上位 '+S.clears[zr.i]:'');$('level').textContent='Lv.'+S.lv;$('xpText').textContent=`${Math.floor(S.xp).toLocaleString()} / ${xpNeed().toLocaleString()} XP`;$('xpFill').style.width=clamp(S.xp/xpNeed()*100,0,100)+'%';$('points').textContent=`能力 ${S.sp} / スキル ${S.kp}`;$('hpText').textContent=`${Math.min(Math.ceil(P.hp),maxHP()).toLocaleString()} / ${maxHP().toLocaleString()}`;$('hpFill').style.width=clamp(P.hp/maxHP()*100,0,100)+'%';$('speed').textContent=Math.round(P.speed*3.6);$('moveLabel').textContent=mount>=0?VEH[mount].name:P.ground?'HUNTER / GROUND':'HUNTER / AIRBORNE';$('maxSpeed').textContent='MAX '+max.toFixed(0)+' km/h';$('vehicleHud').textContent=mount>=0?`車体 ${Math.max(0,Math.ceil(vehicleHP))} / ${VEH[mount].hp}　射撃は降車後`:'ジャンプ '+jumpHeight().toFixed(1)+'m';$('playerStats').textContent=`攻撃 ${Math.round(weaponDamage())}　防御 ${Math.round(armorDef())}　討伐 ${S.kills.reduce((a,b)=>a+b,0)}　KIT ${S.items?.med||0}/${S.items?.stim||0}/${S.items?.repair||0}`;$('weaponName').textContent=w.name+(activeWeaponLevel()>1?' +'+(activeWeaponLevel()-1):'');$('ammo').textContent=mount>=0?'—':String(ammo).padStart(2,'0');$('ammoRest').textContent=reloading>0?' / 装填中':' / ∞';$('weaponStats').textContent=`威力 ${Math.round(weaponDamage())}${w.pellets>1?' × '+w.pellets:''}　射程 ${w.range}m`;$('weaponSlots').textContent='1–0・ホイール：選択 ／ 同じ枠・X：使用';renderHotbar();$('fps').textContent=Math.round(fps)+' FPS';let target=rayHit(eye(),direction(),Math.max(w.range,450),false);let t=target.e||lastTarget;if(t?.dead||t&&dist(t,P)>Math.max(400,t.size+200))t=null;if(!t){let q=enemies.filter(e=>e.boss&&e.aggro&&!e.dead).sort((a,b)=>dist(a,P)-dist(b,P))[0];if(q)t=q}if(t){$('target').style.display='block';$('targetType').textContent=t.boss?'COLOSSUS / '+['通常形態','怒り形態','暴走形態','最終形態'][t.stage]:'TARGET';$('targetName').textContent='Lv.'+t.lv+' '+t.name+(t.boss?`（${t.size}m級）`:'');$('targetHp').style.width=clamp(t.hp/t.max*100,0,100)+'%';$('targetHpText').textContent=Math.ceil(t.hp).toLocaleString()+' / '+t.max.toLocaleString();let p=target.e===t?target.p:targetPart,part=t.parts[p];$('targetPart').textContent=t.boss?(p==='core'?'弱点露出：ダメージ ×2.5':part?`${partLabels[p]}　${part.broken?'破壊済み':Math.ceil(part.hp)+' / '+part.max}`:'部位を狙って破壊せよ'):''}else $('target').style.display='none';let need=3+Math.min(12,S.questClaim[zr.i]*2),q=S.quests[zr.i];$('questSmall').textContent=`${zr.name}の討伐依頼 ${Math.min(q,need)}/${need} 体`+(q>=need?' ／ 拠点で報告':'')+(waypoint?`　目標：${Z[waypoint.i].name} ${Math.round(dist(P,Z[waypoint.i]))}m`:'');let danger=enemies.filter(e=>e.wind>0&&e.aggro&&!e.dead&&dist(e,P)<Math.max(45,e.size*.7+50)).sort((a,b)=>dist(a,P)-dist(b,P))[0];$('danger').textContent=danger?`⚠ ${danger.name}：${danger.attackKind} に注意！`:'';$('hint').style.display=nearBase()||recall>0?'block':'none';$('hint').textContent=recall>0?'拠点転送まで '+recall.toFixed(1)+'秒':'開拓者の町 — 工房・物資店・訓練所・討伐窓口 [I / Tab / J]  /  F 会話  /  G救急 C興奮剤 L修理';radar()}
+const TABS=[['stats','能力'],['skills','スキル'],['gear','鍛冶屋'],['inventory','アイテム'],['armor','防具工房'],['vehicle','乗り物'],['shop','物資店'],['materials','保管庫'],['map','世界地図'],['quest','討伐依頼'],['book','図鑑'],['settings','設定'],['debug','デバッグ']];
 function button(label,action,disabled=false,primary=false){return `<button data-action="${action}" ${disabled?'disabled':''} class="${primary?'primary':''}">${label}</button>`}
 function costHtml(c){let a=Object.entries(c);return a.length?'<div class="cost">'+a.map(([k,v])=>`<span style="color:${(S.mat[k]||0)>=v?'#b8d6aa':'#e7a895'}">${matName(k)} ${(S.mat[k]||0)}/${v}</span>`).join('　')+'</div>':'<div class="cost">所持・初期装備</div>'}
 function costUp(item,level,z){let c={shell:Math.ceil(3+level*2),bone:Math.ceil(1+level)};let k='z'+clamp(z,0,9);c[k]=Math.ceil(2+level*1.5);if(level>=5)c.plate=Math.ceil(level/3);return c}
+const skillDialog=$('skillDialog');
+const debugResetDialog=$('debugResetDialog');
+debugResetDialog.querySelector('form').addEventListener('submit',event=>{
+ if(event.submitter?.value!=='reset')return;
+ event.preventDefault();
+ if(state!=='menu'||tab!=='debug'||debugResetPending||!debugResetDialog.open)return;
+ // Replace only the active game's save with its canonical starting data.
+ // Do not allow the old pagehide callback to write the previous progress back.
+ try{localStorage.setItem(SAVE,JSON.stringify(initial()))}catch{
+  debugResetDialog.close('cancel');
+  $('debugResult').textContent='セーブをリセットできませんでした。元のセーブは変更していません。';
+  return;
+ }
+ debugResetPending=true;
+ $('debugResetConfirm').disabled=true;
+ if(inWorkspace)parent.postMessage({channel:WORKSPACE_CHANNEL,type:'reset-game'},location.origin);
+ else location.reload();
+});
+let focusedSkill=null;
+function skillIconHtml(node,size=36){
+ const src=skillIconAssets[node.id];
+ return src?`<img class="skill-art" src="${src}" alt="" aria-hidden="true" width="${size}" height="${size}" data-skill-icon="${node.id}" decoding="async">`:`<span class="skill-symbol" aria-hidden="true">${node.icon}</span>`;
+}
+function skillGridHtml(){
+ const linkHtml=SKILL_NODES.map(node=>{
+  const prev=node.parent?SKILL_BY_ID.get(node.parent):GRID_ROOT;
+  const open=!node.parent||skill(node.parent);
+  return `<line class="skill-${node.family} ${open?'unlocked':''}" x1="${prev.x+.5}" y1="${prev.y+.5}" x2="${node.x+.5}" y2="${node.y+.5}"/>`;
+ }).join('');
+ const nodeHtml=SKILL_NODES.map(node=>{
+  const g=skillGate(node,S.skills,S.lv,S.kp);
+  const state=g.rank===g.max?'mastered':g.rank?'learned':g.canSpend?'available':'locked';
+  const label=g.rank===g.max?'MAX':g.rank?'Lv.'+g.rank:g.canSpend?'習得可能':'未習得';
+  return `<button type="button" class="skill-node skill-${node.family} ${state}" style="grid-column:${node.x+1};grid-row:${node.y+1}" data-action="skill-details:${node.id}" aria-haspopup="dialog" aria-label="${node.name}、${label}">
+    ${skillIconHtml(node)}<b>${node.name}</b><small>${label}${g.rank>0?` / Lv.${g.max}`:''}</small></button>`;
+ }).join('');
+ return `<div class="skill-legend" aria-label="スキルの系統">${Object.entries(SKILL_FAMILIES).map(([key,name])=>`<span class="skill-${key}">${name}</span>`).join('')}</div>
+ <div class="skill-viewport" aria-label="スキル盤面"><div class="skill-map"><svg class="skill-lines" viewBox="0 0 ${GRID_COLUMNS} ${GRID_ROWS}" preserveAspectRatio="none" aria-hidden="true">${linkHtml}</svg>
+ <div class="skill-origin" style="grid-column:${GRID_ROOT.x+1};grid-row:${GRID_ROOT.y+1}"><span class="skill-symbol" aria-hidden="true">✥</span><b>ハンター</b><small>起点</small></div>${nodeHtml}</div></div>`;
+}
+function showSkillDetails(key){
+ const node=SKILL_BY_ID.get(key);if(tab!=='skills'||!node)return;
+ const g=skillGate(node,S.skills,S.lv,S.kp);
+ const parent=node.parent&&SKILL_BY_ID.get(node.parent);
+ focusedSkill=key;
+ skillDialog.innerHTML=`<div class="skill-popup-head"><div class="skill-popup-title">${skillIconHtml(node,48)}<div><div class="eyebrow">${SKILL_FAMILIES[node.family]}</div><h3 id="skillDialogTitle">${node.name}</h3><div class="tiny">現在 Lv.${g.rank} ／ 上限 Lv.${g.max}</div></div></div>
+ <form method="dialog"><button aria-label="スキル詳細を閉じる" autofocus>閉じる</button></form></div>
+ <div class="skill-effects">
+ <p><small>現在の効果</small>${skillEffect(node,g.rank)}</p>
+ ${g.rank<g.max?`<p><small>次の効果：Lv.${g.rank+1}</small>${skillEffect(node,g.rank+1)}</p>`:''}
+ </div>
+ <div class="skill-popup-conditions">必要：ハンター Lv.${node.level}${parent?' ＋ '+parent.name+' Lv.1以上':''}<br>未使用スキルポイント：${S.kp}</div>
+ ${button(g.rank===g.max?'強化上限':g.rank?`Lv.${g.rank+1} に強化（1 SP）`:'Lv.1 を習得（1 SP）','skill:'+key,!g.canSpend,true)}`;
+ if(!skillDialog.open)skillDialog.showModal();
+}
+skillDialog.addEventListener('close',()=>{
+ if(focusedSkill&&tab==='skills')$('panelBody').querySelector(`[data-action="skill-details:${focusedSkill}"]`)?.focus({preventScroll:true});
+ focusedSkill=null;
+});
+let armorMode='inventory',armorTarget='all';
+function armorWorkshopAction(action,key,value){
+ if(tab!=='armor')return;
+ const kit=armorLoadout();
+ let changed=false;
+ if(action==='armor-view'&&(key==='inventory'||key==='forge')){
+  armorMode=key;menuRender();$('panelBody').scrollTop=0;return;
+ }
+ if(action==='armor-filter'&&(key==='all'||getArmorSlotKind(key))){
+  armorTarget=key;menuRender();$('panelBody').scrollTop=0;return;
+ }
+ if(action==='armor-forge'){
+  const item=armorCatalog.get(key),owned=Boolean(kit.owned[key]);
+  changed=forgeArmorItem(item,kit,S.lv,nearBase(),spend);
+  if(changed)notice(item.name+(owned?' を強化':' を製造'),true);
+ }else if(action==='armor-equip')changed=setArmorSlot(armorCatalog,kit,key,value);
+ else if(action==='armor-remove')changed=setArmorSlot(armorCatalog,kit,key,null);
+ if(changed){syncLegacyArmor();save();menuRender()}
+}
 function menuTitle(name,sub=''){ $('panelTitle').textContent=name;$('panelSubtitle').textContent=sub}
-function menuRender(){ $('tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');let body=$('panelBody'),atBase=nearBase(),baseNotice=atBase?'<div class="notice">拠点の工房を利用できます。敵から得た素材で製造・強化してください。</div>':'<div class="notice">製造・強化は拠点で利用できます。装備の変更はどこでも可能です。 '+button('拠点に帰還','base')+'</div>';if(tab==='stats'){menuTitle('ハンター能力',`Lv.${S.lv}　未使用ポイント ${S.sp}　レベル上限なし`);let vals={atk:Math.round(weaponDamage())+' DMG',def:Math.round(armorDef())+' DEF',hp:maxHP()+' HP',speed:walkMax().toFixed(1)+' km/h',jump:jumpHeight().toFixed(1)+' m',rate:(1/rate()).toFixed(2)+' 発/秒',reload:reloadTime().toFixed(2)+' 秒',crit:(critChance()*100).toFixed(1)+'%',regen:(1.2+S.stats.regen*.6).toFixed(1)+' HP/s',luck:(Math.min(.8,.06+S.stats.luck*.009)*100).toFixed(1)+'%'};body.innerHTML=`<div class="notice">レベルアップごとに能力ポイント5・スキルポイント1。移動速度は45km/hで上限に達します。体力を強化すると最大HPが増加します。</div><div class="cardgrid">${STAT.map(([k,n,d])=>{let cap=(k==='speed'&&walkMax()>=WALK_CAP)||(k==='jump'&&jumpHeight()>=75)||(k==='crit'&&critChance()>=.7)||(k==='luck'&&S.stats.luck>=83)||(k==='rate'&&S.stats.rate>=80)||(k==='reload'&&S.stats.reload>=67);return `<div class="item"><div class="row between"><h3>${n}</h3><span class="pill">振分 ${S.stats[k]}</span></div><div class="statValue">${vals[k]}</div><div class="desc">${d}</div><div class="row">${button('+1','stat:'+k+':1',S.sp<1||cap,true)}${button('+5','stat:'+k+':5',S.sp<1||cap)}${button('全振り','stat:'+k+':999999',S.sp<1||cap)}</div></div>`}).join('')}</div>`}
-else if(tab==='skills'){menuTitle('スキルツリー',`未使用スキルポイント ${S.kp} ／ 1ノードにつき1ポイント`);body.innerHTML=`<div class="notice">上から順番に解放します。必要レベルと前提スキルを満たすと習得できます。</div><div class="tree">${SK.map(([n,a])=>`<div class="branch"><h3>${n}</h3>${a.map(([k,n,d,lv],i)=>`<div class="item ${skill(k)?'owned':''}"><h3>${n}</h3><div class="desc">${d}</div><div class="tiny">必要 Lv.${lv}　${skill(k)?'習得済み':i&&!skill(a[i-1][0])?'前提スキルが必要':'1 SP'}</div>${button(skill(k)?'習得済み':'習得','skill:'+k,skill(k)||S.kp<1||S.lv<lv||i>0&&!skill(a[i-1][0]),true)}</div>`).join('')}</div>`).join('')}</div>`}
-else if(tab==='gear'){menuTitle('武器工房','専用高精細3Dモデル10種 / 弾薬無制限・自動装填');body.innerHTML=baseNotice+'<div class="cardgrid">'+WEAP.map((w,i)=>{let own=S.weapons[i],c=own?costUp(w,own,Math.min(9,Math.max(0,Math.floor(i-2)))):w.cost;return `<div class="item ${S.weapon===i?'equipped':own?'owned':''}"><div class="row between"><h3>${w.name}${own>1?' +'+(own-1):''}</h3><span class="pill">Lv.${w.lv}</span></div><div class="statValue">${Math.round(w.damage*(1+.16*Math.max(0,own-1)))}${w.pellets>1?' ×'+w.pellets:''} <span style="font-size:11px">DMG</span></div><div class="desc">${w.mag}発　射程 ${w.range}m　${i===4?'5倍スコープ':i===6?'範囲攻撃':i===8?'貫通':i===7?'高頻度エネルギー射撃':'射撃間隔 '+w.rate+'秒'}</div>${costHtml(c)}<div class="row">${own?button(S.weapon===i?'装備中':'装備','equip:'+i,S.weapon===i,true):''}${button(own?'強化':'製造','craft:weapon:'+i,!atBase||S.lv<w.lv||!afford(c),!own)}</div></div>`}).join('')+'</div>'}
-else if(tab==='armor'){menuTitle('防具工房','防御力を上げて巨獣の攻撃に備える');body.innerHTML=baseNotice+'<div class="cardgrid">'+ARM.map((a,i)=>{let own=S.armor[i],c=own?costUp(a,own,Math.max(0,i-1)):a.cost;return `<div class="item ${S.armorSel===i?'equipped':own?'owned':''}"><h3>${a.name}${own>1?' +'+(own-1):''}</h3><div class="statValue">防御 ${Math.round(a.def*(1+.18*Math.max(0,own-1)))}</div><div class="desc">必要 Lv.${a.lv}</div>${costHtml(c)}<div class="row">${own?button(S.armorSel===i?'装備中':'装備','armor:'+i,S.armorSel===i,true):''}${i?button(own?'強化':'製造','craft:armor:'+i,!atBase||S.lv<a.lv||!afford(c),!own):''}</div></div>`}).join('')+'</div>'}
-else if(tab==='vehicle'){menuTitle('乗り物工房','戦闘は徒歩で、長距離移動は車両で。');body.innerHTML=baseNotice+'<div class="notice">Vで選択した車両を呼び出し・降車。燃料無制限。Shiftで全速。ジェットはSpaceで上昇、Ctrlで下降。損傷した車両は拠点で無料修理。</div><div class="cardgrid">'+VEH.map((a,i)=>`<div class="item ${S.veh===i&&S.vehicles[i]?'equipped':S.vehicles[i]?'owned':''}"><h3>${a.name}</h3><div class="statValue">${a.speed} km/h</div><div class="desc">耐久 ${a.hp}　必要 Lv.${a.lv}<br>${a.desc}</div>${costHtml(a.cost)}<div class="row">${S.vehicles[i]?button(S.veh===i?'選択中':'選択','vehicle:'+i,S.veh===i,true):button('製造','craft:vehicle:'+i,!atBase||S.lv<a.lv||!afford(a.cost),true)}</div></div>`).join('')+'</div>'}
-else if(tab==='shop'){menuTitle('物資店','町で使える携帯アイテムを購入できます。');body.innerHTML=baseNotice+`<div class="notice">購入したアイテムは G:救急キット / C:興奮剤 / L:修理キット で使用できます。</div><div class="cardgrid">${SHOP.map(a=>`<div class="item"><h3>${a.name}</h3><div class="statValue">所持 ${(S.items?.[a.key]||0)}</div><div class="desc">${a.desc}</div>${costHtml(a.cost)}<div class="row">${button('購入','buy:'+a.key,!atBase||!afford(a.cost),true)}</div></div>`).join('')}</div>`}
-else if(tab==='materials'){menuTitle('素材保管庫','獲得した素材は自動保管。死亡しても失いません。');body.innerHTML='<div class="cardgrid">'+[...Object.keys(PARTS),...Z.map(z=>'z'+z.i)].map(k=>`<div class="item"><h3>${matName(k)}</h3><div class="statValue">${(S.mat[k]||0).toLocaleString()}</div><div class="desc">${k.startsWith('z')?Z[+k.slice(1)].name+'の敵から入手':'敵の討伐・部位破壊で入手'}</div></div>`).join('')+'</div>'}
+function menuRender(){ $('tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');let body=$('panelBody'),atBase=nearBase(),baseNotice=atBase?'<div class="notice">拠点の工房を利用できます。敵から得た素材で製造・強化してください。</div>':'<div class="notice">製造・強化は拠点で利用できます。装備の変更はどこでも可能です。 '+button('拠点に帰還','base')+'</div>';if(tab==='stats'){
+ menuTitle('ハンター能力',`Lv.${S.lv}　未使用ポイント ${S.sp}　レベル上限なし`);
+ let vals={
+  atk:weaponDamage().toFixed(2)+' DMG',def:armorDef().toFixed(1)+' DEF',
+  hp:maxHP().toLocaleString()+' HP',jump:jumpHeight().toFixed(3)+' m',
+  crit:(critChance()*100).toFixed(2)+'%',luck:(luckChance()*100).toFixed(2)+'%',
+ };
+ body.innerHTML=`<div class="notice">レベルアップごとに能力ポイント${ABILITY_POINTS_PER_LEVEL}・スキルポイント1。徒歩の基本速度：${FOOT_SPEED_KMH} km/h（固定）。</div><div class="cardgrid">${STAT.map(([k,n,d])=>{
+  let disabled=availableStatPoints(k,S.stats,S.sp)<1;
+  return `<div class="item"><div class="row between"><h3>${n}</h3><span class="pill">振分 ${S.stats[k]}</span></div><div class="statValue">${vals[k]}</div><div class="desc">${d}</div><div class="row">${button('+1','stat:'+k+':1',disabled,true)}${button('+5','stat:'+k+':5',disabled)}${button('全振り','stat:'+k+':all',disabled)}</div></div>`;
+ }).join('')}</div>`;
+}
+else if(tab==='skills'){
+ menuTitle('スキルツリー',`未使用スキルポイント ${S.kp} ／ 1レベルにつき1ポイント`);
+ body.innerHTML=`<div class="notice">アイコンを押すと詳細が開きます。つながる手前のスキルをLv.1にすると次へ進めます。</div>${skillGridHtml()}`;
+}
+else if(tab==='gear'){
+ menuTitle('鍛冶屋',`${WEAP.length}カテゴリ・${ARSENAL.length}種類 ／ 討伐素材から武器を製造`);
+ body.innerHTML=baseNotice+renderWeaponWorkshop({
+  categories:WEAP,weapons:ARSENAL,selection:forgeSelection,equipped:S.weaponId,
+  owned:S.ownedWeapons,materials:S.mat,level:S.lv,atBase,
+  recipe:weaponForgeRecipe,materialName:matName,reloadTime,art:weaponArtAssets,
+ });
+}
+else if(tab==='inventory'){
+ menuTitle('アイテム','武器・消耗品・乗り物とクイックスロット');
+ const itemCard=(entry,title,info,enabled)=>`<button type="button" class="item inventory-card ${pickedQuick===entry?'picked':''}" draggable="${enabled}" data-inventory-entry="${entry}" data-action="pick-quick:${entry}" aria-pressed="${pickedQuick===entry}" ${enabled?'':'disabled'}><h3>${title}</h3><span class="desc">${info}</span></button>`;
+ const row=(title,cards)=>`<h3 class="inventory-head">${title}</h3><div class="cardgrid">${cards.join('')||'<p class="workshop-note">まだ所持していません。</p>'}</div>`;
+ body.innerHTML=`<div class="notice">下の持ち物を10枠へドラッグ。持ち物を押してから枠を押しても登録できます。${pickedQuick?' 登録する品：'+entryLabel(pickedQuick):''}</div>
+ <div class="quick-edit" aria-label="クイックスロット">${S.quickSlots.map((value,i)=>`<div class="quick-edit-wrap"><button type="button" class="quick-edit-slot" draggable="${Boolean(value)}" data-slot="${i}" data-action="assign-quick:${i}" title="キー${slotKey(i)}"><span class="quick-num">${i+1}</span><span>${entryLabel(value)}</span></button>${value?button('解除','clear-quick:'+i).replace('<button','<button aria-label="'+(i+1)+'枠を解除"').replace('class=""','class="quick-clear"'):''}</div>`).join('')}</div>
+ ${row('武器',ARSENAL.filter(w=>S.ownedWeapons[w.id]).map(w=>itemCard('weapon/'+w.id,w.name,WEAP[w.i].name+' ／ 強化 +'+(S.ownedWeapons[w.id]-1),true)))}
+ ${row('消耗品',SHOP.map(a=>itemCard('item/'+a.key,a.name,'所持 '+(S.items[a.key]||0)+'個',(S.items[a.key]||0)>0)))}
+ ${row('乗り物',VEHICLE_ORDER.flatMap(i=>S.vehicles[i]?[itemCard('vehicle/'+i,VEH[i].name,VEH[i].speed+' km/h',true)]:[]))}`;
+}
+else if(tab==='armor'){
+ menuTitle('防具工房','防具インベントリ ／ 9か所に装備');
+ body.innerHTML=renderArmorWorkshop({catalog:armorCatalog,kit:armorLoadout(),mode:armorMode,
+  target:armorTarget,lv:S.lv,atBase,afford,costHtml,button});
+}
+else if(tab==='vehicle'){menuTitle('乗り物工房','戦闘は徒歩で、長距離移動は車両で。');body.innerHTML=baseNotice+'<div class="notice">停車してV（またはクイックスロット）で乗車。乗車には3秒かかり、移動・被弾で中止します。降車は即時。燃料無制限。Shiftで全速。ジェットはSpaceで上昇、Ctrlで下降。損傷した車両は拠点で無料修理。</div><div class="cardgrid">'+VEHICLE_ORDER.map(i=>[VEH[i],i]).map(([a,i])=>`<div class="item ${S.veh===i&&S.vehicles[i]?'equipped':S.vehicles[i]?'owned':''}"><h3>${a.name}</h3><div class="statValue">${a.speed} km/h</div><div class="desc">耐久 ${a.hp}　必要 Lv.${a.lv}<br>${a.desc}</div>${costHtml(a.cost)}<div class="row">${S.vehicles[i]?button(S.veh===i?'選択中':'選択','vehicle:'+i,S.veh===i,true):button('製造','craft:vehicle:'+i,!atBase||S.lv<a.lv||!afford(a.cost),true)}</div></div>`).join('')+'</div>'}
+else if(tab==='shop'){menuTitle('物資店','町で使える携帯アイテムを購入できます。');body.innerHTML=baseNotice+`<div class="notice">購入品は「アイテム」の消耗品へ。クイックスロットに登録して使えます。</div><div class="cardgrid">${SHOP.map(a=>`<div class="item"><h3>${a.name}</h3><div class="statValue">所持 ${(S.items?.[a.key]||0)}</div><div class="desc">${a.desc}</div>${costHtml(a.cost)}<div class="row">${button('購入','buy:'+a.key,!atBase||!afford(a.cost),true)}</div></div>`).join('')}</div>`}
+else if(tab==='materials'){menuTitle('素材保管庫','獲得した素材は自動保管。死亡しても失いません。');body.innerHTML='<div class="cardgrid">'+materialIds.map(k=>`<div class="item material-card"><img data-material-icon="${k}" src="./material-icons/${k}.webp" width="56" height="56" alt="" decoding="async" loading="lazy"><h3>${matName(k)}</h3><div class="statValue">${(S.mat[k]||0).toLocaleString()}</div><div class="desc">${k.startsWith('z')?Z[+k.slice(1)].name+'の敵から入手':'敵の討伐・部位破壊で入手'}</div></div>`).join('')+'</div>'}
 else if(tab==='map'){menuTitle('世界地図',`4.48km × 1.792km ／ ${S.discovered.length}/10 転送地点発見`);body.innerHTML=`<div class="notice">地域は最初から自由に進入できます。地域中央の転送地点に近づくと転送が可能になります。未発見地域は目標設定で誘導できます。</div><div class="mapGrid"><div><canvas width="900" height="400" id="worldMap"></canvas><div class="tiny">◆ 拠点 / ○ 転送地点 / ▲ ボス / 白 現在地</div></div><div class="regionList">${Z.map(z=>`<div class="item ${S.discovered.includes(z.i)?'owned':''}" style="padding:8px"><div class="row between"><b>${z.i+1}. ${z.name}</b><span class="tiny">Lv.${z.min}〜</span></div><div class="row">${button('目標設定','way:'+z.i)}${button(S.discovered.includes(z.i)?'転送':'未発見','warp:'+z.i,!S.discovered.includes(z.i),true)}</div></div>`).join('')}</div></div>`;worldMap()}
 else if(tab==='quest'){menuTitle('討伐掲示板','地域ごとの繰り返し依頼 ／ 拠点で報告');body.innerHTML='<div class="cardgrid">'+Z.map(z=>{let need=3+Math.min(12,S.questClaim[z.i]*2),n=S.quests[z.i],xp=(40+z.min*6)*need;return `<div class="item ${n>=need?'owned':''}"><h3>${z.name}：生物討伐</h3><div class="desc">通常生物を ${need} 体討伐　報酬 ${xp.toLocaleString()} XP / ${z.mat} ×${need}</div><div class="bar xp"><i style="width:${clamp(n/need*100,0,100)}%"></i></div><div class="row between"><span>${Math.min(n,need)} / ${need} 体</span>${button('報告','quest:'+z.i,!atBase||n<need,true)}</div><div class="tiny">巨獣討伐 ${S.clears[z.i]} 回　最速 ${S.best[z.i]?S.best[z.i].toFixed(1)+'秒':'—'}</div></div>`}).join('')+'</div>'}
 else if(tab==='book'){menuTitle('モンスター図鑑',`討伐記録 ${Object.keys(S.species).length}/30種　上位個体は討伐ごとに強化`);body.innerHTML=Z.map(z=>`<div class="titleline" style="margin-top:15px"><h3>${z.name}　Lv.${z.min}〜</h3><span class="pill">素材 ${z.mat}</span></div><div class="cardgrid">${z.names.map((n,i)=>{let count=S.species[z.i+'-'+(i===2?'boss':i)]||0;return `<div class="item"><div class="row between"><h3>${n}</h3><span class="pill">${count?'討伐 '+count:'未討伐'}</span></div><div class="desc">${i===2?z.bossSize+'m級 巨獣 / 甲殻・頭・脚'+(['dragon','wasp'].includes(z.bossType)?'・翼':'')+(['dragon','scorpion','lizard','kaiju'].includes(z.bossType)?'・尾':''):'通常生物'}<br>主な素材：${z.mat}${i===2?'・巨獣核・心臓':'・甲殻・牙'}</div></div>`}).join('')}</div>`).join('')}
-else if(tab==='settings'){menuTitle('設定・操作','ゲーム設定は即時反映');body.innerHTML=`<div class="settings"><label>マウス感度<input type="range" id="sensInput" min=".2" max="2.8" step=".1" value="${cfg.sens}"><span id="sensValue">${cfg.sens.toFixed(1)}</span></label><label>視野角<input type="range" id="fovInput" min="55" max="100" value="${cfg.fov}"><span id="fovValue">${cfg.fov}°</span></label><label>音量<input type="range" id="volInput" min="0" max="100" value="${Math.round(cfg.volume*100)}"><span id="volValue">${Math.round(cfg.volume*100)}%</span></label><label>移動速度補正<input type="range" id="paceInput" min="40" max="100" step="5" value="${S.pace||100}"><span id="paceValue">${S.pace||100}%</span></label><label>描画品質<select id="qualityInput"><option value="0" ${cfg.quality===0?'selected':''}>軽量</option><option value="1" ${cfg.quality===1?'selected':''}>標準</option><option value="2" ${cfg.quality===2?'selected':''}>高品質</option></select><span></span></label></div><div class="notice">Raw Input対応ブラウザで有効化を試行。動的スパイクフィルターは常時有効。<br>描画：${renderer.backend} ／ 音響：${window.Tone?'Tone.js':'Web Audio 内蔵'}</div><div class="guide">${[['WASD','移動（人間7〜45km/h）'],['Shift','乗り物全速'],['Space','ジャンプ / ジェット上昇'],['Ctrl','徒歩：精密歩行 / ジェット下降'],['左 / 右クリック','射撃 / 照準'],['R','装填（残弾0で自動）'],['1〜0・ホイール','武器切替'],['Q / E / H','ダッシュ / 回復 / 滑空（習得後）'],['V','乗降'],['B','拠点帰還'],['Tab / K / I','能力 / スキル / 装備'],['M / J / Esc','地図 / 依頼 / メニュー']].map(([k,d])=>`<div><b>${k}</b>　${d}</div>`).join('')}</div><div class="titleButtons">${button('手動セーブ','save',false,true)}${button('タイトルへ','title')}</div>`;for(let [id,k,fmt] of [['sens','sens',x=>x.toFixed(1)],['fov','fov',x=>x+'°'],['vol','volume',x=>Math.round(x*100)+'%']])$(id+'Input').oninput=e=>{cfg[k]=+e.target.value/(k==='volume'?100:1);$(id+'Value').textContent=fmt(cfg[k]);sound.volume()};$('paceInput').oninput=e=>{S.pace=+e.target.value;$('paceValue').textContent=S.pace+'%';save()};$('qualityInput').onchange=e=>{cfg.quality=+e.target.value;resize();worldDirty=true;updateWorld(true)}}
-else if(tab==='debug'){menuTitle('デバッグメニュー','テスト専用 — セーブデータが変化します');body.innerHTML=`<div class="notice">高レベルの地域や武器、巨大ボスを確認するための機能です。通常プレイ時には使用しないでください。</div><div class="row">${button('建物一覧を開く','inspect:buildings')}</div><div class="row" style="flex-wrap:wrap">${button('Lv.+10','debug:lv10')}${button('Lv.+100','debug:lv100')}${button('素材各100','debug:mat')}${button('全装備・全車両解放','debug:unlock')}${button('全地域転送解放','debug:regions')}${button('HP全回復','debug:heal')}${button('能力・スキル再振分','debug:resetStats')}</div><h3>巨獣の近くへ移動（発見済みにする）</h3><div class="cardgrid">${Z.map(z=>`<div class="item"><h3>${z.names[2]}</h3><div class="desc">${z.name} / ${z.bossSize}m級</div>${button('ボスへ移動','debug:boss:'+z.i)}</div>`).join('')}</div>`}}
+else if(tab==='settings'){menuTitle('設定・操作','ゲーム設定は即時反映');body.innerHTML=`<div class="settings"><label>マウス感度<input type="range" id="sensInput" min=".2" max="2.8" step=".1" value="${cfg.sens}"><span id="sensValue">${cfg.sens.toFixed(1)}</span></label><label>視野角<input type="range" id="fovInput" min="55" max="100" value="${cfg.fov}"><span id="fovValue">${cfg.fov}°</span></label><label>音量<input type="range" id="volInput" min="0" max="100" value="${Math.round(cfg.volume*100)}"><span id="volValue">${Math.round(cfg.volume*100)}%</span></label><label>乗り物の速度補正<input type="range" id="paceInput" min="40" max="100" step="5" value="${S.pace||100}"><span id="paceValue">${S.pace||100}%</span></label><label>描画品質<select id="qualityInput"><option value="0" ${cfg.quality===0?'selected':''}>軽量</option><option value="1" ${cfg.quality===1?'selected':''}>標準</option><option value="2" ${cfg.quality===2?'selected':''}>高品質</option></select><span></span></label></div><div class="notice">Raw Input対応ブラウザで有効化を試行。動的スパイクフィルターは常時有効。<br>描画：${renderer.backend} ／ 音響：${window.Tone?'Tone.js':'Web Audio 内蔵'}</div><div class="guide">${[['WASD',`移動（徒歩の基本速度 ${FOOT_SPEED_KMH}km/h）`],['Shift','徒歩：地上・空中ダッシュ（習得後）／乗り物：全速'],['Space','ジャンプ／2段ジャンプ後の長押しで滑空（習得後）／ジェット上昇'],['Ctrl','徒歩：精密歩行 / ジェット下降'],['左 / 右クリック','射撃 / 照準'],['R','装填（残弾0で自動）'],['1〜0・ホイール','クイックスロットを選択（10枠目は0）'],['X / 同じ枠を再押下','選んだアイテムを使用'],['E','応急処置（習得後）'],['V','停車して乗車（3秒）／降車'],['B','拠点帰還'],['Tab / K / I','能力 / スキル / アイテム'],['M / J / Esc','地図 / 依頼 / メニュー']].map(([k,d])=>`<div><b>${k}</b>　${d}</div>`).join('')}</div><div class="titleButtons">${button('手動セーブ','save',false,true)}${button('タイトルへ','title')}</div>`;for(let [id,k,fmt] of [['sens','sens',x=>x.toFixed(1)],['fov','fov',x=>x+'°'],['vol','volume',x=>Math.round(x*100)+'%']])$(id+'Input').oninput=e=>{cfg[k]=+e.target.value/(k==='volume'?100:1);$(id+'Value').textContent=fmt(cfg[k]);sound.volume()};$('paceInput').oninput=e=>{S.pace=+e.target.value;$('paceValue').textContent=S.pace+'%';save()};$('qualityInput').onchange=e=>{cfg.quality=+e.target.value;resize();worldDirty=true;updateWorld(true)}}
+else if(tab==='debug'){
+ menuTitle('デバッグメニュー','開発版専用');
+ body.innerHTML=`<div class="notice">ボタンを押すと、現在のセーブに反映されます。</div>
+ <div class="cardgrid">
+  <div class="item"><h3>レベル</h3><div class="statValue" id="debugLevel">Lv.${S.lv.toLocaleString()}</div><div class="desc">レベル100回分の能力・スキルポイントも付与します。</div>${button('レベル+100','debug:lv100',false,true)}</div>
+  <div class="item"><h3>素材</h3><div class="statValue">全${materialIds.length}種類</div><div class="desc">保管庫に各100個追加します。未入手の素材も対象です。</div>${button('素材全種類+100','debug:mat',false,true)}</div>
+ </div>
+ <p id="debugResult" class="muted" role="status"></p>
+ <div class="debug-reset-block">
+  <button type="button" class="debug-reset-danger" data-action="debug:resetSave">セーブをリセット</button>
+ </div>`
+ + (workspaceDebugReturn ? '' : `<div class="row" style="flex-wrap:wrap">${button('建物一覧を開く','inspect:buildings')}${button('Lv.+10','debug:lv10')}${button('全装備・全車両解放','debug:unlock')}${button('全地域転送解放','debug:regions')}${button('HP全回復','debug:heal')}${button('能力・スキル再振分','debug:resetStats')}</div><h3>巨獣の近くへ移動（発見済みにする）</h3><div class="cardgrid">${Z.map(z=>`<div class="item"><h3>${z.names[2]}</h3><div class="desc">${z.name} / ${z.bossSize}m級</div>${button('ボスへ移動','debug:boss:'+z.i)}</div>`).join('')}</div>`)
+}}
 function worldMap(){let cv=$('worldMap');if(!cv)return;let c=cv.getContext('2d'),w=cv.width,h=cv.height,scale=Math.min((w-20)/W,(h-32)/H),ox=(w-W*scale)/2,oz=(h-H*scale)/2,tx=x=>ox+x*scale,tz=z=>oz+z*scale;c.fillStyle='#101c21';c.fillRect(0,0,w,h);for(let z of Z){let x=tx(z.x-CELL/2),y=tz(z.z-CELL/2),l=CELL*scale,N=25,step=CELL/N;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let wx=z.x-CELL/2+(i+.5)*step,wz=z.z-CELL/2+(j+.5)*step,hh=heightAt(wx,wz),a=surfaceAt(wx,wz,hh),v=Math.min(1.35,.78+Math.max(0,hh)*.005);let col=a.tile===9?[.27,.52,.58]:a.col;c.fillStyle='rgb('+col.map(vv=>Math.round(clamp(vv*v*184,0,255))).join(',')+')';c.fillRect(x+i*l/N,y+j*l/N,l/N+1,l/N+1)}c.strokeStyle='#d1dbba55';c.strokeRect(x,y,l,l)}for(let p of POOLS){c.fillStyle=p.kind==='ice'?'#9dc9db':p.kind==='lava'?'#db6a36':p.kind==='rift'?'#ae6bbf':'#548c99';c.beginPath();c.arc(tx(p.x),tz(p.z),p.r*scale,0,TAU);c.fill()}for(let ch of CHANNELS){if(!ch)continue;let zr=zoneAt(ch.x,ch.z);c.strokeStyle=ch.kind==='lava'?'#b94d30':ch.kind==='rift'?'#ab65c1':ch.kind==='dry'?'#897561':'#608c99';c.lineWidth=2;c.beginPath();for(let j=0;j<=40;j++){let z=zr.z-396+j*19.8;j?c.lineTo(tx(channelX(ch,z)),tz(z)):c.moveTo(tx(channelX(ch,z)),tz(z))}c.stroke()}for(let p of PATHS){c.strokeStyle=p.main?'#e6c99bce':'#d2b79495';c.lineWidth=p.main?1.6:1;c.beginPath();p.points.forEach((q,i)=>i?c.lineTo(tx(q.x),tz(q.z)):c.moveTo(tx(q.x),tz(q.z)));c.stroke()}for(let z of Z){let x=tx(z.x-CELL/2),y=tz(z.z-CELL/2),l=CELL*scale;for(let [u,v] of WORLD_DESIGN[z.i].poi){c.fillStyle='#f8deac';c.strokeStyle='#283132';let a=tx(z.x+u),b=tz(z.z+v);c.fillRect(a-2,b-2,4,4);c.strokeRect(a-2,b-2,4,4)}c.fillStyle='#111e20e0';c.fillRect(x+3,y+3,l-6,32);c.fillStyle='#f2f1e7';c.textAlign='center';c.font='bold 13px Meiryo';c.fillText(z.name,x+l/2,y+16);c.font='10px Meiryo';c.fillText('Lv.'+z.min+'〜',x+l/2,y+28);c.fillStyle='#ffb16c';c.beginPath();c.moveTo(tx(z.x),tz(bossZ(z))-6);c.lineTo(tx(z.x)-5,tz(bossZ(z))+5);c.lineTo(tx(z.x)+5,tz(bossZ(z))+5);c.fill();c.strokeStyle=S.discovered.includes(z.i)?'#f3f5d2':'#24352b';c.lineWidth=2;c.beginPath();c.arc(tx(z.x),tz(z.z),5,0,TAU);c.stroke()}c.fillStyle='#d9edc5';c.save();c.translate(tx(HOME.x),tz(HOME.z));c.rotate(Math.PI/4);c.fillRect(-4,-4,8,8);c.restore();if(waypoint){c.strokeStyle='#eace8f';c.setLineDash([5,5]);c.beginPath();c.moveTo(tx(P.x),tz(P.z));c.lineTo(tx(Z[waypoint.i].x),tz(Z[waypoint.i].z));c.stroke();c.setLineDash([])}c.fillStyle='#fff';c.beginPath();c.arc(tx(P.x),tz(P.z),5,0,TAU);c.fill();c.strokeStyle='#152221';c.stroke();c.font='bold 11px Meiryo';c.fillText('現在地',tx(P.x),tz(P.z)+16);c.textAlign='left';c.font='10px Meiryo';c.fillStyle='#cbd9d3';c.fillText('━━ 道路     ■ 名所     ▲ 巨獣     ○ 転送地点',ox,h-5)}
+function weaponForgeRecipe(w,n){return n?costUp(w,n,Math.max(0,Math.floor(w.i-2))):w.cost}
 function menuAction(a){let [t,k,v]=a.split(':');
+if(t==='debug'&&k==='resetSave'){
+ if(tab==='debug'&&state==='menu'&&!debugResetPending&&!debugResetDialog.open)debugResetDialog.showModal();
+ return;
+}
+if(t==='debug'&&(k==='lv100'||k==='mat')){
+ if(tab!=='debug'||state!=='menu')return;
+ let result;
+ if(k==='lv100'){
+  const prev=S.lv;
+  S.lv+=100;S.sp+=ABILITY_POINTS_PER_LEVEL*100;S.kp+=100;P.hp=maxHP();
+  $('debugLevel').textContent='Lv.'+S.lv.toLocaleString();
+  result=`Lv.${prev.toLocaleString()} → Lv.${S.lv.toLocaleString()}`;
+ }else{
+  for(const id of materialIds)addMat(id,100);
+  result=`全${materialIds.length}種類の素材を各100個追加しました。`;
+ }
+ $('debugResult').textContent=result+(save()?'':' セーブに保存できませんでした。');
+ hud();
+ return;
+}
+if(t.startsWith('armor-')){armorWorkshopAction(t,k,v);return}
+// The older one-piece armor actions cannot bypass slot validation.
+if(t==='armor'||(t==='craft'&&k==='armor'))return;
+if(t==='debug'&&k==='unlock'){
+ const kit=armorLoadout();
+ for(const item of armorCatalog.values())kit.owned[item.id]??=1;
+ syncLegacyArmor();
+}
+if(t==='skill-details'){showSkillDetails(k);return}
+if(t==='play-slot'){selectQuick(Number(k));return}
+if(t==='forge-category'||t==='forge-back'||t==='forge-select'){
+ if(tab!=='gear')return;
+ const prev=forgeSelection,next=navigateForge(prev,t,k,WEAP,ARSENAL);
+ if(next===prev)return;
+ forgeSelection=next;menuRender();
+ const scope=$('panelBody');
+ const focus=t==='forge-back'?`[data-action="forge-category:${prev.category}"]`:t==='forge-category'?'[data-action^="forge-select:"]':`[data-action="forge-select:${next.weapon}"]`;
+ scope.querySelector(focus)?.focus({preventScroll:true});
+ if(t==='forge-select'&&matchMedia('(max-width: 560px)').matches)
+  $('forge-details').scrollIntoView({block:'nearest'});
+ return;
+}
+if(t==='forge-weapon'){
+ const w=WEAPON_BY_ID.get(k);
+ if(tab!=='gear'||forgeSelection.weapon!==k||!w||!nearBase()||S.lv<w.lv)return;
+ const n=S.ownedWeapons[k]||0,cost=weaponForgeRecipe(w,n);
+ if(!spend(cost))return;
+ S.ownedWeapons[k]=n+1;if(w.legacy)S.weapons[w.i]=n+1;
+ notice(w.name+(n?' を強化':' を製造'),true);
+ save();menuRender();return;
+}
+if(t==='equip-weapon'){selectWeapon(k);menuRender();return}
+if(t==='pick-quick'){
+ if(tab==='inventory'&&parseSlot(k,S.ownedWeapons,S.vehicles)&&entryCount(k)!==0){pickedQuick=pickedQuick===k?null:k;menuRender()}return;
+}
+if(t==='assign-quick'||t==='clear-quick'){
+ if(tab==='inventory'&&(t==='clear-quick'||pickedQuick)&&setQuickSlot(+k,t==='clear-quick'?null:pickedQuick)){
+  pickedQuick=null;menuRender();
+ }
+ return;
+}
 if(t==='inspect'&&k==='buildings'){
  if(inWorkspace&&window.parent!==window)window.parent.postMessage({channel:WORKSPACE_CHANNEL,type:'open-buildings'},location.origin);
  else location.assign(new URL('./building-preview.html',location.href));
  return;
 }
-if(t==='stat'){let old=maxHP(),cap={speed:100,jump:Math.ceil((75-1.1)/.24),crit:165,rate:80,reload:67,luck:83}[k]??Infinity;let n=Math.min(S.sp,+v,Math.max(0,cap-S.stats[k]));if(n>0){S.stats[k]+=n;S.sp-=n;P.hp=Math.min(maxHP(),P.hp+maxHP()-old)}}else if(t==='skill'){for(let [,arr] of SK){let idx=arr.findIndex(a=>a[0]===k);if(idx>=0&&S.kp>0&&!skill(k)&&S.lv>=arr[idx][3]&&(idx===0||skill(arr[idx-1][0]))){S.skills[k]=true;S.kp--;if(k==='vital')P.hp=maxHP()}}}else if(t==='craft'&&nearBase()){let i=+v,arr=k==='weapon'?WEAP:k==='armor'?ARM:VEH,items=k==='weapon'?S.weapons:k==='armor'?S.armor:S.vehicles,a=arr[i],own=items[i];if(a&&S.lv>=a.lv&&(k!=='vehicle'||!own)){let c=own?costUp(a,own,k==='weapon'?Math.min(9,Math.max(0,i-2)):Math.max(0,i-1)):a.cost;if(spend(c)){items[i]=k==='vehicle'?true:own+1;if(k==='weapon'&&!own)selectWeapon(i);if(k==='armor'&&!own)S.armorSel=i;if(k==='vehicle')S.veh=i;notice(a.name+(own?' を強化':' を製造'),true)}}}else if(t==='equip')selectWeapon(+k);else if(t==='armor'&&S.armor[+k])S.armorSel=+k;else if(t==='vehicle'&&S.vehicles[+k]){if(mount>=0)mount=-1;S.veh=+k}else if(t==='way'){waypoint={i:+k};notice(Z[+k].name+' を目標に設定');resume();return}else if(t==='warp'){warpTo(+k);return}else if(t==='base'){goBase();menuRender();return}else if(t==='quest'&&nearBase()){let i=+k,need=3+Math.min(12,S.questClaim[i]*2);if(S.quests[i]>=need){S.quests[i]-=need;S.questClaim[i]++;addMat('z'+i,need);gainXP((40+Z[i].min*6)*need);notice('討伐依頼達成！',true)}}else if(t==='buy'&&nearBase()){let a=SHOP.find(x=>x.key===k);if(a&&spend(a.cost)){S.items??={med:0,stim:0,repair:0};S.items[k]=(S.items[k]||0)+1;notice(a.name+' を購入',true)}}else if(t==='save'){notice(save()?'保存しました':'保存できませんでした')}else if(t==='title'){save();setState('title');return}else if(t==='debug'){if(k==='lv10'||k==='lv100'){let n=k==='lv10'?10:100;S.lv+=n;S.sp+=5*n;S.kp+=n;P.hp=maxHP()}else if(k==='mat'){for(let m of [...Object.keys(PARTS),...Z.map(z=>'z'+z.i)])addMat(m,100)}else if(k==='unlock'){S.weapons=S.weapons.map(x=>Math.max(1,x));S.armor=S.armor.map(x=>Math.max(1,x));S.vehicles=S.vehicles.map(()=>true)}else if(k==='regions')S.discovered=Z.map(z=>z.i);else if(k==='heal')P.hp=maxHP();else if(k==='resetStats'){S.sp+=Object.values(S.stats).reduce((a,b)=>a+b,0);S.kp+=Object.keys(S.skills).length;S.stats=initial().stats;S.skills={};P.hp=maxHP()}else if(k==='boss'){let zr=Z[+v];if(!S.discovered.includes(zr.i))S.discovered.push(zr.i);P.x=zr.x;let bz=bossZ(zr),zlo=Math.floor(zr.z/CELL)*CELL+8,zhi=zlo+CELL-16,side=zhi-bz>bz-zlo?1:-1;P.z=clamp(bz+side*Math.min(Math.max(22,zr.bossSize*.58+25),Math.max(zhi-bz,bz-zlo)),zlo,zhi);P.y=heightAt(P.x,P.z);P.yaw=side>0?0:Math.PI;P.pitch=clamp(Math.atan2(zr.bossSize*.35-1.66,Math.abs(P.z-bz)),0,1.3);P.vx=P.vz=P.vy=0;mount=-1;updateWorld(true);ensureBosses();save();resume();return}}save();menuRender()}
+if(t==='stat'){
+ const available=availableStatPoints(k,S.stats,S.sp);
+ const n=v==='all'?available:v==='1'||v==='5'?Math.min(available,+v):0;
+ if(n>0){const old=maxHP();S.stats[k]+=n;S.sp-=n;P.hp=Math.min(maxHP(),P.hp+maxHP()-old)}
+}else if(t==='skill'){
+ const node=SKILL_BY_ID.get(k);
+ if(!node)return;
+ const g=skillGate(node,S.skills,S.lv,S.kp);
+ if(!g.canSpend)return;
+ S.skills[k]=g.rank+1;S.kp--;if(k==='vital')P.hp=maxHP();
+ const scroll=$('panelBody').querySelector('.skill-viewport')?.scrollLeft??0;
+ save();menuRender();
+ const viewport=$('panelBody').querySelector('.skill-viewport');if(viewport)viewport.scrollLeft=scroll;
+ showSkillDetails(k);
+ return;
+}else if(t==='craft'&&nearBase()){if(k==='weapon')return;let i=+v,arr=k==='armor'?ARM:VEH,items=k==='armor'?S.armor:S.vehicles,a=arr[i],own=items[i];if(a&&S.lv>=a.lv&&(k!=='vehicle'||!own)){let c=own?costUp(a,own,k==='weapon'?Math.min(9,Math.max(0,i-2)):Math.max(0,i-1)):a.cost;if(spend(c)){items[i]=k==='vehicle'?true:own+1;if(k==='armor'&&!own)S.armorSel=i;if(k==='vehicle')S.veh=i;notice(a.name+(own?' を強化':' を製造'),true)}}}else if(t==='armor'&&S.armor[+k])S.armorSel=+k;else if(t==='vehicle'&&S.vehicles[+k]){if(mount>=0)mount=-1;S.veh=+k}else if(t==='way'){waypoint={i:+k};notice(Z[+k].name+' を目標に設定');resume();return}else if(t==='warp'){warpTo(+k);return}else if(t==='base'){goBase();menuRender();return}else if(t==='quest'&&nearBase()){let i=+k,need=3+Math.min(12,S.questClaim[i]*2);if(S.quests[i]>=need){S.quests[i]-=need;S.questClaim[i]++;addMat('z'+i,need);gainXP((40+Z[i].min*6)*need);notice('討伐依頼達成！',true)}}else if(t==='buy'&&nearBase()){let a=SHOP.find(x=>x.key===k);if(a&&spend(a.cost)){S.items??={med:0,stim:0,repair:0};S.items[k]=(S.items[k]||0)+1;notice(a.name+' を購入',true)}}else if(t==='save'){notice(save()?'保存しました':'保存できませんでした')}else if(t==='title'){save();setState('title');return}else if(t==='debug'){if(k==='lv10'){S.lv+=10;S.sp+=ABILITY_POINTS_PER_LEVEL*10;S.kp+=10;P.hp=maxHP()}else if(k==='unlock'){S.weapons=S.weapons.map(x=>Math.max(1,x));for(const w of ARSENAL)S.ownedWeapons[w.id]||=1;S.armor=S.armor.map(x=>Math.max(1,x));S.vehicles=S.vehicles.map(()=>true)}else if(k==='regions')S.discovered=Z.map(z=>z.i);else if(k==='heal')P.hp=maxHP();else if(k==='resetStats'){S.sp+=Object.values(S.stats).reduce((a,b)=>a+b,0);S.kp+=Object.values(S.skills).reduce((a,b)=>a+b,0);S.stats=initial().stats;S.skills={};P.hp=maxHP()}else if(k==='boss'){let zr=Z[+v];if(!S.discovered.includes(zr.i))S.discovered.push(zr.i);P.x=zr.x;let bz=bossZ(zr),zlo=Math.floor(zr.z/CELL)*CELL+8,zhi=zlo+CELL-16,side=zhi-bz>bz-zlo?1:-1;P.z=clamp(bz+side*Math.min(Math.max(22,zr.bossSize*.58+25),Math.max(zhi-bz,bz-zlo)),zlo,zhi);P.y=heightAt(P.x,P.z);P.yaw=side>0?0:Math.PI;P.pitch=clamp(Math.atan2(zr.bossSize*.35-1.66,Math.abs(P.z-bz)),0,1.3);P.vx=P.vz=P.vy=0;mount=-1;updateWorld(true);ensureBosses();save();resume();return}}save();menuRender()}
+const slotBody=$('panelBody');
+slotBody.addEventListener('dragstart',e=>{
+ if(tab!=='inventory'||!e.dataTransfer)return;
+ const item=e.target.closest('[data-inventory-entry],[data-slot]');
+ const from=item?.dataset.slot;
+ const value=from===undefined?item?.dataset.inventoryEntry:S.quickSlots[+from];
+ if(!item||!value||item.disabled||entryCount(value)===0){e.preventDefault();return}
+ e.dataTransfer.effectAllowed=from===undefined?'copy':'move';
+ e.dataTransfer.setData('application/x-colossus-slot',JSON.stringify({entry:value,from:from===undefined?null:+from}));
+});
+slotBody.addEventListener('dragover',e=>{
+ if(tab!=='inventory'||!e.dataTransfer?.types.includes('application/x-colossus-slot'))return;
+ const el=e.target.closest('[data-slot]');if(el){e.preventDefault();el.classList.add('drag-over')}
+});
+slotBody.addEventListener('dragleave',e=>e.target.closest('[data-slot]')?.classList.remove('drag-over'));
+slotBody.addEventListener('dragend',()=>slotBody.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over')));
+slotBody.addEventListener('drop',e=>{
+ const el=e.target.closest('[data-slot]');if(tab!=='inventory'||!el||!e.dataTransfer)return;
+ el.classList.remove('drag-over');
+ const data=e.dataTransfer.getData('application/x-colossus-slot');if(!data)return;
+ e.preventDefault();
+ try{const {entry,from}=JSON.parse(data);
+ if(typeof entry==='string'&&setQuickSlot(+el.dataset.slot,entry,from)){pickedQuick=null;menuRender()}
+ }catch{}
+});
 function resize(){renderer.resize(innerWidth,innerHeight,[.58,.80,Math.min(1,devicePixelRatio||1)][cfg.quality]);let c=$('fx');c.width=Math.max(1,Math.round(innerWidth*Math.min(1.5,devicePixelRatio||1)));c.height=Math.max(1,Math.round(innerHeight*Math.min(1.5,devicePixelRatio||1)))}
-function clearInput(){keys={};fire=aim=jumpPending=false;joyX=joyY=0}
+function clearInput(){cancelMount('inactive');keys={};fire=aim=jumpPending=false;joyX=joyY=0;glideHoldTime=0;gliding=false}
 // The embedded playtest can release the mouse without opening Settings.
 const inWorkspace=window.parent!==window&&new URLSearchParams(location.search).get('workspace')==='1';
 const usesMouse=()=>!matchMedia('(pointer:coarse)').matches;
-let startedWorld=false;
+let startedWorld=false,workspaceDebugReturn=null;
 const resumeHint=$('clickResume');
 function waitingForMouse(){return inWorkspace&&usesMouse()&&document.pointerLockElement!==C}
 function updateResumeHint(){resumeHint.hidden=!(workspaceActive&&state==='play'&&waitingForMouse())}
@@ -592,12 +1065,43 @@ function lock(){
  }
  try{C.requestPointerLock({unadjustedMovement:true})?.catch(ordinary)}catch{ordinary()}
 }
-function setState(s){if(s!=='play'){closeResidentTalk();residentHint.hidden=true;}state=s;$('title').classList.toggle('hidden',s!=='title');$('menu').classList.toggle('hidden',s!=='menu');$('hud').classList.toggle('on',s!=='title');$('touch').classList.toggle('active',s==='play');if(s==='play'){sound.start();lock()}else{clearInput();if(document.pointerLockElement===C)document.exitPointerLock();sound.pause();if(s==='title'){startedWorld=false;titleInfo()}}updateResumeHint()}
-function openMenu(t='stats'){tab=t;setState('menu');menuRender()}
-function resume(){setState('play');hud()}
+function setState(s,capture=true){if(s!=='play'){forgeHint.hidden=true;hotbar.hidden=true}if(s!=='play'){closeResidentTalk();residentHint.hidden=true;}state=s;$('title').classList.toggle('hidden',s!=='title');$('menu').classList.toggle('hidden',s!=='menu');$('hud').classList.toggle('on',s!=='title');$('touch').classList.toggle('active',s==='play');if(s==='play'){if(capture||!waitingForMouse())sound.start();if(capture)lock()}else{clearInput();if(document.pointerLockElement===C)document.exitPointerLock();sound.pause();if(s==='title'){startedWorld=false;titleInfo()}}updateResumeHint()}
+function openMenu(t='stats'){if(t==='gear'&&tab!=='gear')forgeSelection=emptyForgeSelection();if(t!=='skills'&&skillDialog.open)skillDialog.close();if(t!=='debug'&&debugResetDialog.open)debugResetDialog.close('cancel');tab=t;setState('menu');menuRender()}
+function resume(){
+ if(workspaceDebugReturn){parent.postMessage({channel:WORKSPACE_CHANNEL,type:'close-debug'},location.origin);return}
+ setState('play');hud();
+}
+export function setWorkspaceDebug(enabled){
+ if(!inWorkspace||enabled===Boolean(workspaceDebugReturn))return;
+ const tabs=$('tabs'),resumeButton=$('resume');
+ $('hud').inert=enabled;
+ if(enabled){
+  workspaceDebugReturn={state,tab,returnLabel:resumeButton.textContent,scroll:$('panelBody').scrollTop};
+  tabs.hidden=true;tabs.classList.add('hidden');
+  resumeButton.textContent='ゲームへ戻る';
+  openMenu('debug');
+  $('panelBody').scrollTop=0;
+ }else{
+  const previous=workspaceDebugReturn;
+  workspaceDebugReturn=null;
+  if(debugResetDialog.open)debugResetDialog.close('cancel');
+  tabs.hidden=false;tabs.classList.remove('hidden');
+  resumeButton.textContent=previous.returnLabel;
+  if(previous.state==='menu'){openMenu(previous.tab);$('panelBody').scrollTop=previous.scroll;}
+  else{setState(previous.state,false);hud();}
+ }
+}
 function titleInfo(){$('saveInfo').textContent=`保存データ：Lv.${S.lv} / 討伐 ${S.kills.reduce((a,b)=>a+b,0)}体 / ${Math.floor(S.play/60)}分`;$('backendInfo').textContent=`描画 ${renderer.backend} / 音響 ${window.Tone?'Tone.js':'Web Audio 内蔵'}`}
-function start(){startedWorld=true;updateWorld(true);if(collision(P.x,P.z,P.y,.35)){let z=zoneAt(P.x,P.z);P.x=z.x;P.z=z.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;updateWorld(true);}if(!enemies.length)seedStart();spawnUpdate(2);setState('play');hud();notice('まずは開拓者の町で装備と物資を整え、草原へ出撃しよう')}
-$('start').onclick=start;$('titleSettings').onclick=()=>openMenu('settings');$('resume').onclick=resume;$('newGame').onclick=()=>{if(!confirm('保存データを削除して最初から開始しますか？'))return;S=initial();enemies=[];activeBoss.clear();deadBodies=[];projectiles=[];lastTarget=null;goBase();seedStart();save();start()};document.addEventListener('click',e=>{let a=e.target.closest('[data-tab]');if(a){openMenu(a.dataset.tab);return}a=e.target.closest('[data-action]');if(a&&!a.disabled)menuAction(a.dataset.action)});
+function recoverBlockedStart(){
+ if(!collision(P.x,P.z,P.y,.35))return;
+ // Old saves in the new monument footprint should reopen in town, not at the grasslands camp.
+ const byMonument=obstacles.some(b=>b.structure===pioneerMonument.id&&!b.deck&&
+   Math.abs(P.x-b.x)<b.w/2+.35&&Math.abs(P.z-b.z)<b.l/2+.35);
+ const z=byMonument?HOME:zoneAt(P.x,P.z);
+ P.x=z.x;P.z=z.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;updateWorld(true);
+}
+function start(){startedWorld=true;updateWorld(true);recoverBlockedStart();if(!enemies.length)seedStart();spawnUpdate(2);setState('play');hud();notice('まずは開拓者の町で装備と物資を整え、草原へ出撃しよう')}
+$('start').onclick=start;$('titleSettings').onclick=()=>openMenu('settings');$('resume').onclick=resume;$('newGame').onclick=()=>{if(!confirm('保存データを削除して最初から開始しますか？'))return;S=initial();storedAmmo.clear();pickedQuick=null;forgeSelection=emptyForgeSelection();enemies=[];activeBoss.clear();deadBodies=[];projectiles=[];lastTarget=null;goBase();seedStart();save();start()};document.addEventListener('click',e=>{let a=e.target.closest('[data-tab]');if(a){openMenu(a.dataset.tab);return}a=e.target.closest('[data-action]');if(a&&!a.disabled)menuAction(a.dataset.action)});
 let lastMouse=0,emaMouse=6;function mouseLook(dx,dy,tm){let dt=clamp(tm-lastMouse,1,80);lastMouse=tm;let m=Math.hypot(dx,dy),threshold=Math.max(75,emaMouse*5+dt*3);if(m>Math.max(450,threshold*3))return;if(m>threshold){dx*=threshold/m;dy*=threshold/m;m=threshold}emaMouse=lerp(emaMouse,m,.12);let sensitivity=cfg.sens*.002*(scoped()?.2:aim?.7:1);gunSwayX=clamp(gunSwayX+dx*.015,-1,1);P.yaw+=dx*sensitivity;P.pitch=clamp(P.pitch-dy*sensitivity,-1.50,1.50)}
 if(inWorkspace){
  C.tabIndex=-1;
@@ -612,13 +1116,18 @@ document.addEventListener('pointerlockchange',()=>{
   else if(inWorkspace&&workspaceActive)sound.start();
  }
  updateResumeHint();
-});document.addEventListener('mousemove',e=>{if(state==='play'&&!residentPartner&&document.pointerLockElement===C)mouseLook(e.movementX,e.movementY,performance.now())});C.addEventListener('mousedown',e=>{if(state!=='play'||residentPartner)return;if(document.pointerLockElement!==C&&usesMouse()){if(!inWorkspace)lock();return}if(e.button===0)fire=true;if(e.button===2)aim=true});document.addEventListener('mouseup',e=>{if(e.button===0)fire=false;if(e.button===2)aim=false});C.addEventListener('contextmenu',e=>e.preventDefault());C.addEventListener('wheel',e=>{if(state==='play'&&!residentPartner){e.preventDefault();cycleWeapon(e.deltaY>0?1:-1)}},{passive:false});
-const menuKeys={Tab:'stats',KeyK:'skills',KeyI:'gear',KeyM:'map',KeyJ:'quest',Escape:'settings'};document.addEventListener('keydown',e=>{if(state==='title')return;
+});document.addEventListener('mousemove',e=>{if(state==='play'&&!residentPartner&&document.pointerLockElement===C)mouseLook(e.movementX,e.movementY,performance.now())});C.addEventListener('mousedown',e=>{if(state!=='play'||residentPartner)return;if(document.pointerLockElement!==C&&usesMouse()){if(!inWorkspace)lock();return}if(e.button===0)fire=true;if(e.button===2)aim=true});document.addEventListener('mouseup',e=>{if(e.button===0)fire=false;if(e.button===2)aim=false});C.addEventListener('contextmenu',e=>e.preventDefault());C.addEventListener('wheel',e=>{if(state==='play'&&!residentPartner){e.preventDefault();cycleQuick(e.deltaY)}},{passive:false});
+const menuKeys={Tab:'stats',KeyK:'skills',KeyI:'inventory',KeyM:'map',KeyJ:'quest',Escape:'settings'};document.addEventListener('keydown',e=>{
+ if(debugResetDialog.open)return;
+ if(skillDialog.open){if(e.code==='Escape'){e.preventDefault();skillDialog.close()}return}
+ if(workspaceDebugReturn){if(e.code==='Escape'){e.preventDefault();if(!e.repeat)resume()}return}
+ if(state==='title')return;
  if(residentPartner){
   if(!e.repeat&&(e.code==='KeyF'||e.code==='Escape'))closeResidentTalk();
   e.preventDefault();return;
  }
  if(e.code==='KeyF'&&state==='play'&&!e.repeat){
+  if(nearForge()&&mount<0){e.preventDefault();openMenu('gear');return}
   if(openResidentTalk())e.preventDefault();
   return;
  }
@@ -628,8 +1137,8 @@ const menuKeys={Tab:'stats',KeyK:'skills',KeyI:'gear',KeyM:'map',KeyJ:'quest',Es
   if(document.pointerLockElement===C)document.exitPointerLock();
   return;
  }
- if(menuKeys[e.code]){e.preventDefault();if(e.repeat)return;if(state==='menu'){if(tab===menuKeys[e.code]||e.code==='Escape')resume();else openMenu(menuKeys[e.code])}else openMenu(menuKeys[e.code]);return}if(state!=='play'||waitingForMouse())return;if(['Space','ControlLeft','ControlRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();keys[e.code]=true;if(e.repeat)return;if(e.code==='Space')jumpPending=true;else if(e.code==='KeyV')tryMount();else if(e.code==='KeyR')startReload();else if(e.code==='KeyB')beginRecall();else if(e.code==='KeyE')abilityHeal();else if(e.code==='KeyQ')abilityDash();else if(e.code==='KeyG')useTownItem('med');else if(e.code==='KeyC')useTownItem('stim');else if(e.code==='KeyL')useTownItem('repair');else if(/^Digit[0-9]$/.test(e.code))selectWeapon((+e.code.slice(-1)+9)%10)});document.addEventListener('keyup',e=>{keys[e.code]=false});window.addEventListener('blur',clearInput);window.addEventListener('resize',resize);window.addEventListener('pagehide',save);
-let jid=null,touchLook=null;const joy=$('joy');function joyMove(e){let b=joy.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,r=Math.hypot(x,y);if(r>42){x*=42/r;y*=42/r}joyX=x/42;joyY=-y/42;$('stick').style.transform=`translate(${x}px,${y}px)`}joy.onpointerdown=e=>{e.preventDefault();jid=e.pointerId;joy.setPointerCapture(jid);joyMove(e)};joy.onpointermove=e=>{if(jid===e.pointerId)joyMove(e)};joy.onpointerup=joy.onpointercancel=()=>{jid=null;joyX=joyY=0;$('stick').style.transform=''};for(let [id,down,up] of [['fireT',()=>fire=true,()=>fire=false],['aimT',()=>aim=!aim,()=>{}],['jumpT',()=>{jumpPending=true;keys.Space=true},()=>keys.Space=false],['vehicleT',tryMount,()=>{}],['reloadT',startReload,()=>{}]]){$(id).onpointerdown=e=>{e.preventDefault();$(id).setPointerCapture(e.pointerId);down()};$(id).onpointerup=$(id).onpointercancel=up}C.style.touchAction='none';C.addEventListener('pointerdown',e=>{if(state==='play'&&!residentPartner&&e.pointerType==='touch'){touchLook={id:e.pointerId,x:e.clientX,y:e.clientY};C.setPointerCapture(e.pointerId)}});C.addEventListener('pointermove',e=>{if(!residentPartner&&touchLook?.id===e.pointerId){mouseLook((e.clientX-touchLook.x)*1.7,(e.clientY-touchLook.y)*1.7,performance.now());touchLook.x=e.clientX;touchLook.y=e.clientY}});C.addEventListener('pointerup',()=>touchLook=null);C.addEventListener('pointercancel',()=>touchLook=null);
+ if(menuKeys[e.code]){e.preventDefault();if(e.repeat)return;if(state==='menu'){if(tab===menuKeys[e.code]||e.code==='Escape')resume();else openMenu(menuKeys[e.code])}else openMenu(menuKeys[e.code]);return}if(state==='play'&&hotkeySlot(e.code)>=0){e.preventDefault();if(!e.repeat)selectQuick(hotkeySlot(e.code));return}if(state==='play'&&e.code==='KeyX'){e.preventDefault();if(!e.repeat)activateQuick(S.quickActive,true);return}if(state!=='play'||waitingForMouse())return;if(['Space','ControlLeft','ControlRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();keys[e.code]=true;if(mountMotionKey(e.code))cancelMount('movement');if(e.repeat)return;if(e.code==='Space')jumpPending=true;else if(e.code==='KeyV')tryMount();else if(e.code==='KeyR')startReload();else if(e.code==='KeyB')beginRecall();else if(e.code==='KeyE')abilityHeal();else if(mount<0&&(e.code==='ShiftLeft'||e.code==='ShiftRight'))abilityDash();else if(e.code==='KeyG')useTownItem('med');else if(e.code==='KeyC')useTownItem('stim');else if(e.code==='KeyL')useTownItem('repair')});document.addEventListener('keyup',e=>{keys[e.code]=false});window.addEventListener('blur',clearInput);window.addEventListener('resize',resize);window.addEventListener('pagehide',save);
+let jid=null,touchLook=null;const joy=$('joy');function joyMove(e){let b=joy.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,r=Math.hypot(x,y);if(r>42){x*=42/r;y*=42/r}joyX=x/42;joyY=-y/42;if(Math.hypot(joyX,joyY)>.06)cancelMount('movement');$('stick').style.transform=`translate(${x}px,${y}px)`}joy.onpointerdown=e=>{e.preventDefault();jid=e.pointerId;joy.setPointerCapture(jid);joyMove(e)};joy.onpointermove=e=>{if(jid===e.pointerId)joyMove(e)};joy.onpointerup=joy.onpointercancel=()=>{jid=null;joyX=joyY=0;$('stick').style.transform=''};for(let [id,down,up] of [['fireT',()=>fire=true,()=>fire=false],['aimT',()=>aim=!aim,()=>{}],['jumpT',()=>{cancelMount('movement');jumpPending=true;keys.Space=true},()=>keys.Space=false],['vehicleT',tryMount,()=>{}],['reloadT',startReload,()=>{}]]){$(id).onpointerdown=e=>{e.preventDefault();$(id).setPointerCapture(e.pointerId);down()};$(id).onpointerup=$(id).onpointercancel=up}C.style.touchAction='none';C.addEventListener('pointerdown',e=>{if(state==='play'&&!residentPartner&&e.pointerType==='touch'){touchLook={id:e.pointerId,x:e.clientX,y:e.clientY};C.setPointerCapture(e.pointerId)}});C.addEventListener('pointermove',e=>{if(!residentPartner&&touchLook?.id===e.pointerId){mouseLook((e.clientX-touchLook.x)*1.7,(e.clientY-touchLook.y)*1.7,performance.now());touchLook.x=e.clientX;touchLook.y=e.clientY}});C.addEventListener('pointerup',()=>touchLook=null);C.addEventListener('pointercancel',()=>touchLook=null);
 // Fixed-step simulation, rendering and HUD throttling.
 resize();updateWorld(true);seedStart();titleInfo();hud();let last=performance.now(),acc=0,hudT=0,frames=0,workspaceActive=true,raf;function frame(t){if(!workspaceActive)return;let dt=clamp((t-last)/1000,.001,.1);last=t;fps=lerp(fps,1/dt,.035);if(state==='play'&&!waitingForMouse()){acc=Math.min(.1,acc+dt);while(acc>=1/60){if(residentPartner)residentLife.update(1/60,P,residentPartner.id);else tick(1/60);acc-=1/60}updateWorld();hudT+=dt;if(hudT>.12){hud();hudT=0}}else acc=0;refreshResidentTalk();if(state==='play'||frames%3===0){let z=zoneAt(P.x,P.z),target=BIOME_ATMOS[z.i];ENV.sky=ENV.sky.map((v,i)=>lerp(v,target[i],Math.min(1,dt*1.9)));ENV.fog=lerp(ENV.fog,[.03,.16,.08,.12,.09,.12,.19,.22,.25,.19][z.i],Math.min(1,dt*2));ENV.light=ENV.light.map((v,i)=>lerp(v,z.i>=6?[.95,.81,.78][i]:z.i===1?[.85,.92,.85][i]:[1,1,1][i],Math.min(1,dt*2)));let cam=camera();renderDynamic(cam);renderer.render(cam);drawFX(cam)}frames++;raf=requestAnimationFrame(frame)}raf=requestAnimationFrame(frame);
 
@@ -650,7 +1159,7 @@ export function setWorkspaceActive(active){
  }
 }
 // Read-only runtime diagnostics for troubleshooting.
-window.CH_TEST={aim:()=>{const h=rayHit(eye(),direction(),WEAP[S.weapon].range);return {id:h.e?.id,zone:h.e?.zone,index:h.e?.index,distance:h.t,part:h.p}},snapshot:()=>({workspaceActive,sim,frames,state,mouseCaptured:document.pointerLockElement===C,level:S.lv,xp:S.xp,sp:S.sp,kp:S.kp,speed:walkMax(),vehicle:mount,vehicleSpeed:mount>=0?VEH[mount].speed:0,player:{...P},region:zoneAt(P.x,P.z).i,ammo,reloading,enemyCount:enemies.filter(e=>!e.dead).length,backend:renderer.backend,residentDialogue:residentPartner?.id??null,residents:residentLife.agents.map(a=>({id:a.id,x:a.x,y:a.y,z:a.z,yaw:a.yaw,pace:a.pace,stride:a.stride,ready:renderer.isResidentReady?.(a.id)??false})),creatures:renderer.creatures?.snapshot(),creatureCandidates:enemies.filter(e=>!e.dead).map(e=>({id:e.id,zone:e.zone,boss:e.boss,index:e.index,x:e.x,y:e.y,z:e.z,yaw:e.yaw,size:e.size,hp:e.hp,wind:e.wind,parts:e.parts})),world:{width:W,height:H},pace:S.pace||100,mapRevision:S.mapRevision,terrainFeatures:{paths:PATHS.length,landmarks:WORLD_DESIGN.reduce((n,d)=>n+d.poi.length,0),bridges:CHANNELS.filter(Boolean).length,pools:POOLS.length},weaponTriangles:Object.entries(viewWeapon(camera())).reduce((n,[k,a])=>n+(GEO[k]?.length||0)/33*a.length,0)})};
+window.CH_TEST={aim:()=>{const h=rayHit(eye(),direction(),activeWeapon().range);return {id:h.e?.id,zone:h.e?.zone,index:h.e?.index,distance:h.t,part:h.p}},snapshot:()=>({workspaceActive,sim,frames,state,mouseCaptured:document.pointerLockElement===C,mobility:{dashActive:footDashActive(),dashCooldown:dashCD,gliding,glideHoldTime},level:S.lv,xp:S.xp,sp:S.sp,kp:S.kp,speed:walkMax(),vehicle:mount,vehicleSpeed:mount>=0?VEH[mount].speed:0,mountRemaining:mountAttempt?.remaining??0,mountVehicle:mountAttempt?.id??null,player:{...P},region:zoneAt(P.x,P.z).i,ammo,reloading,enemyCount:enemies.filter(e=>!e.dead).length,backend:renderer.backend,residentDialogue:residentPartner?.id??null,residents:residentLife.agents.map(a=>({id:a.id,x:a.x,y:a.y,z:a.z,yaw:a.yaw,pace:a.pace,stride:a.stride,ready:renderer.isResidentReady?.(a.id)??false})),creatures:renderer.creatures?.snapshot(),creatureCandidates:enemies.filter(e=>!e.dead).map(e=>({id:e.id,zone:e.zone,boss:e.boss,index:e.index,x:e.x,y:e.y,z:e.z,yaw:e.yaw,size:e.size,hp:e.hp,wind:e.wind,parts:e.parts})),world:{width:W,height:H},pace:S.pace||100,mapRevision:S.mapRevision,terrainFeatures:{paths:PATHS.length,landmarks:WORLD_DESIGN.reduce((n,d)=>n+d.poi.length,0),bridges:CHANNELS.filter(Boolean).length,pools:POOLS.length},weaponTriangles:Object.entries(viewWeapon(camera())).reduce((n,[k,a])=>n+(GEO[k]?.length||0)/33*a.length,0)})};
 
 
 // Loaded for side effects by the Babylon.js entry.

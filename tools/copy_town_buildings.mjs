@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {pioneerBespokeBuildings,pioneerBuildings} from "../src/world/pioneer-town.js";
+import {pioneerBespokeBuildings,pioneerBuildings,pioneerMonument,pioneerStaticModels} from "../src/world/pioneer-town.js";
 const source=process.argv[2]??"asset_sources/town-buildings",out=process.argv[3];
 const raw=readFileSync(join(source,"manifest.json"));
 const data=JSON.parse(raw);
@@ -14,15 +14,17 @@ function file(name,suffix){
  if(out)writeFileSync(join(out,name),b);
  return b;
 }
-for(const a of data.buildings){
- assert(pioneerBuildings.some(([id])=>id===a.id)&&!ids.has(a.id),a.id);
+const landmarks=data.landmarks??[];
+assert(landmarks.length===1&&landmarks[0]?.id===pioneerMonument.id);
+for(const a of [...data.buildings,...landmarks]){
+ assert((a.id===pioneerMonument.id||pioneerBuildings.some(([id])=>id===a.id))&&!ids.has(a.id),a.id);
  ids.add(a.id);
  for(const k of ["concept","preview"])if(a[k]){
   const b=file(a[k],"webp");
   assert(b.slice(0,4).toString()==="RIFF"&&b.slice(8,12).toString()==="WEBP"&&b.length<400000);
  }
  if(!a.model)continue;
- assert(pioneerBespokeBuildings.includes(a.id)&&a.model===a.id+".glb");
+ assert(pioneerStaticModels.includes(a.id)&&a.model===a.id+".glb");
  const b=file(a.model,"glb");
  assert(b.toString("ascii",0,4)==="glTF"&&b.readUInt32LE(8)===b.length&&b.length<1100000);
  const j=JSON.parse(b.toString("utf8",20,20+b.readUInt32LE(12)));
@@ -34,5 +36,6 @@ for(const a of data.buildings){
  assert(!j.animations?.length&&!j.skins?.length);
 }
 for(const id of pioneerBespokeBuildings)assert(data.buildings.find(a=>a.id===id&&a.model),id);
+assert(landmarks[0].model===pioneerMonument.id+".glb");
 if(out)writeFileSync(join(out,"manifest.json"),raw);
-console.log(`${data.buildings.length} building asset records, ${pioneerBespokeBuildings.length} in-game GLBs checked`);
+console.log(`${data.buildings.length} building asset records and ${landmarks.length} landmark; ${pioneerStaticModels.length} in-game GLBs checked`);

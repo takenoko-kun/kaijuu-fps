@@ -1,0 +1,5 @@
+.material-card{display:grid;grid-template-columns:56px minmax(0,1fr);align-items:center;gap:9px 12px}
+.material-card img{display:block;width:56px;height:56px;object-fit:contain;grid-column:1;grid-row:1 / span 2;align-self:center}
+.material-card h3,.material-card .statValue{grid-column:2}
+.material-card .desc{grid-column:1 / -1}
+@media (max-width:500px){.material-card{grid-template-columns:48px minmax(0,1fr)}.material-card img{width:48px;height:48px}}
