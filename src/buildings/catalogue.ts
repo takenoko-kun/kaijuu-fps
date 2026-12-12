@@ -45,6 +45,7 @@ export type AssetRow = {
   concept?: string;
   preview?: string;
   model?: string;
+  packed?: boolean;
   triangles?: number;
   masterTriangles?: number;
 };
@@ -65,7 +66,7 @@ export function assetsFrom(input: unknown): Map<string,AssetRow> {
     data.set(id, {
       id, concept: safeFile(a.concept,"webp|png|jpe?g|avif"),
       preview: safeFile(a.preview,"webp|png|jpe?g|avif"),
-      model: safeFile(a.model,"glb"),
+      model: safeFile(a.model,"glb"), packed: a.packed === true,
       triangles: count(a.triangles), masterTriangles: count(a.masterTriangles),
     });
   }

@@ -1,5 +1,6 @@
 import { buildings, categoryNames, phaseOf, phaseNames, assetsFrom, filteredBuildings, type Building, type AssetRow } from "./catalogue";
 import type { BuildingViewer } from "./building-model";
+import { townModelSource, townModelTransport } from "./visual-assets";
 import { connectWorkspace } from "../workspace/bridge";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -21,6 +22,7 @@ let revision = 0;
 let active = true;
 let canShow3D = true;
 let modelShown = false;
+let modelTransfer: AbortController | undefined;
 category.add(new Option("すべての分類", ""));
 for (const [key,label] of Object.entries(categoryNames)) category.add(new Option(label,key));
 
@@ -32,6 +34,7 @@ connectWorkspace(on => {
 addEventListener("pagehide", event => {
   if (event.persisted) {viewer?.setRunning(false);return;}
   revision++;
+  modelTransfer?.abort();
   viewer?.dispose();
   viewer = undefined;
 });
@@ -95,6 +98,8 @@ function dataFact(key: string, value: string) {
 }
 function clearModel() {
   revision++;
+  modelTransfer?.abort();
+  modelTransfer = undefined;
   viewer?.clear();
   modelShown = false;
   canvas.hidden = true;
@@ -154,9 +159,9 @@ function showDetail(b: Building) {
     return;
   }
   status.textContent = "3Dモデルを読み込み中…";
-  void loadModel(asset.model,ticket);
+  void loadModel(asset.model,asset.packed===true,ticket);
 }
-async function loadModel(filename: string, ticket: number) {
+async function loadModel(filename: string, packed: boolean, ticket: number) {
   try {
     if (!canShow3D) throw new Error("no WebGL");
     if (!viewer) {
@@ -170,7 +175,12 @@ async function loadModel(filename: string, ticket: number) {
       }
     }
     if (ticket !== revision) return;
-    const triangles = await viewer.load(new URL(filename,root));
+    const transport = townModelTransport(root,filename,packed);
+    const transfer = new AbortController();
+    modelTransfer = transfer;
+    const source = await townModelSource(transport,transfer.signal);
+    if (ticket !== revision) return;
+    const triangles = await viewer.load(transport.url,typeof source === "string" ? undefined : source);
     if (ticket !== revision || triangles === undefined) return;
     photo.hidden = true;
     modelEmpty.hidden = true;

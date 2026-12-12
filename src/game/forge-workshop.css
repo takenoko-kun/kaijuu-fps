@@ -29,13 +29,20 @@
 .forge-materials{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:0;padding:0;list-style:none}
 .forge-materials li{display:flex;align-items:center;gap:7px;font-size:13px}
 .forge-materials li img{flex:none;object-fit:contain}
+.forge-material-info{flex:1;min-width:0;line-height:1.4}
+.forge-material-head{display:flex;align-items:baseline;gap:1px 6px;justify-content:space-between;flex-wrap:wrap}
+.forge-material-state{font-size:11px;font-weight:700;color:#c1e5bd;white-space:nowrap}
+.forge-materials .forge-material-source{margin-top:3px;color:#c7d9de;overflow-wrap:anywhere}
 .forge-materials strong,.forge-materials small{display:block}
 .forge-materials li.forge-short{border-color:#ac7665}
-.forge-materials li.forge-short small,.forge-block{color:#ffc9af}
+.forge-materials .forge-short .forge-material-state,.forge-block{color:#ffc9af}
 .forge-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .forge-actions button{min-width:94px;min-height:42px}
 .forge-empty{min-height:320px;display:grid;place-items:center;text-align:center;padding:20px;background:radial-gradient(ellipse at 50% 40%,#243b3c,#17262a 73%)}
-.forge-empty div>p:last-child{color:#becfc2;margin:.5rem 0;font-size:14px}
+.forge-empty-note{color:#becfc2;margin:.5rem 0;font-size:14px}
+.forge-starter{border:1px solid #a48d5e88;border-radius:7px;background:#2f3529;margin:14px 0 0;padding:9px 10px;color:#f6dfab}
+.forge-starter p{margin:.35rem 0;color:#e1e2cd;font-size:12px}
+.forge-starter button{font-size:12px;min-height:36px;margin-top:3px}
 @media(max-width:560px){
  .forge-layout{grid-template-columns:minmax(0,1fr);gap:8px}
  .forge-rail-list{max-height:245px;overflow:auto;padding:2px}

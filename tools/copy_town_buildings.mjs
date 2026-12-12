@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {gunzipSync} from "node:zlib";
 import {pioneerBespokeBuildings,pioneerBuildings,pioneerMonument,pioneerStaticModels} from "../src/world/pioneer-town.js";
 const source=process.argv[2]??"asset_sources/town-buildings",out=process.argv[3];
 const raw=readFileSync(join(source,"manifest.json"));
@@ -25,7 +26,7 @@ for(const a of [...data.buildings,...landmarks]){
  }
  if(!a.model)continue;
  assert(pioneerStaticModels.includes(a.id)&&a.model===a.id+".glb");
- const b=file(a.model,"glb");
+ const b=a.packed===true ? gunzipSync(file(a.model+".gz","glb\\.gz"),{maxOutputLength:1100000}) : file(a.model,"glb");
  assert(b.toString("ascii",0,4)==="glTF"&&b.readUInt32LE(8)===b.length&&b.length<1100000);
  const j=JSON.parse(b.toString("utf8",20,20+b.readUInt32LE(12)));
  assert(j.buffers.every(x=>!x.uri)&&j.images.length>=2&&j.images.every(x=>x.bufferView!==undefined&&!x.uri));

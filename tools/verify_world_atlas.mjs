@@ -8,7 +8,7 @@ const root=process.argv[2]??"dist-workspace/maps";
 const atlas=JSON.parse(readFileSync(join(root,"design.json"),"utf8"));
 const source=readFileSync(new URL("../src/legacy/runtime.js",import.meta.url));
 const plan=readFileSync(new URL("../src/world/pioneer-town.js",import.meta.url));
-assert.equal(atlas.sourceHash,createHash("sha256").update(source).update(plan).digest("hex"));
+assert.equal(atlas.sourceHash,createHash("sha256").update(source).update(plan).update(readFileSync(new URL("../src/world/grassland-valley.ts",import.meta.url))).digest("hex"));
 assert.equal(atlas.schema,1);
 assert.equal(atlas.regions.length,10);
 assert.equal(atlas.width,atlas.cell*5);

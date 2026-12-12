@@ -100,10 +100,12 @@ export class BuildingViewer {
     this.home = undefined;
   }
 
-  async load(url: URL): Promise<number | undefined> {
+  async load(url: URL, bytes?: Uint8Array): Promise<number | undefined> {
     this.clear();
     const request = this.request;
-    const asset = await LoadAssetContainerAsync(url.href, this.scene, {pluginExtension: ".glb"});
+    const asset = await LoadAssetContainerAsync(bytes ?? url.href, this.scene, {
+      pluginExtension: ".glb", ...(bytes ? { rootUrl: new URL(".", url).href, name: url.pathname.split("/").at(-1) } : {}),
+    });
     if (request !== this.request) {
       asset.dispose();
       return;

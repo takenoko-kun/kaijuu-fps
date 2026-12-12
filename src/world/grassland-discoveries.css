@@ -1,0 +1,20 @@
+#grasslandFindHint {
+  position: fixed;
+  z-index: 8;
+  left: 50%;
+  top: calc(50% + 42px);
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  background: #182420f2;
+  border-color: #a69263;
+  color: #fff1d5;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+#grasslandFindHint[hidden] { display: none; }
+#grasslandFindHint[data-touch="true"] { min-height: 44px; pointer-events: auto; }
+.grassland-map-find strong { margin-right: .45em; }
+.grassland-map-find p { margin: .25em 0 0; }

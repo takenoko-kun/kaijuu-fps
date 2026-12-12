@@ -1,0 +1,22 @@
+/* Scoped to the first colossus: ordinary enemy notices keep the existing style. */
+.danger[data-boss-cue] {
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: .42rem .72rem;
+  border: 1px solid #dc9e62;
+  border-radius: .4rem;
+  background: #1e1711ee;
+  color: #ffe1ac;
+  text-align: center;
+  font-size: clamp(.78rem, 2vw, 1rem);
+}
+.danger[data-boss-cue="recovery"] {
+  color: #e4fff4;
+  background: #10241fee;
+  border-color: #91dfc1;
+}
+.danger[data-boss-cue="core"] {
+  color: #ffe0ab;
+  background: #251910e8;
+  border-color: #c49153;
+}

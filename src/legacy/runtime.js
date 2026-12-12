@@ -1,5 +1,7 @@
+import { FIRST_HUNT_WEAPON, firstHuntGuide, readFirstHuntDone } from "../game/first-hunt";
+import "../game/first-hunt.css";
 import { WEAPON_CATEGORIES as WEAP } from "../game/weapon-categories";
-import {emptyForgeSelection,navigateForge,renderWeaponWorkshop} from "../game/weapon-workshop-view";
+import {describeForgeMaterialSource,emptyForgeSelection,navigateForge,renderWeaponWorkshop} from "../game/weapon-workshop-view";
 import {weaponArtAssets} from "../game/weapon-art-assets";
 import { skillIconAssets } from '../game/skill-icon-assets';
 // Imported from v1.4. Renderer and development workspace lifecycle are wired by the Babylon entry.
@@ -7,6 +9,11 @@ import { skillIconAssets } from '../game/skill-icon-assets';
 import {buildPioneerTown,installPioneerGeometry,pioneerGrade,pioneerBuildings,pioneerMonument,pioneerResidents,withinPioneerStreets} from "../world/pioneer-town.js";
 
 import {createResidentLife} from "../world/pioneer-resident-life.js";
+import {GRASSLAND_FIND_NOTICE_RANGE, grasslandFindWasMade, markGrasslandFind, nearbyGrasslandFind, resolveGrasslandFinds} from "../world/grassland-discoveries";
+import "../world/grassland-discoveries.css";
+import {VALLEY_BRIDGE,VALLEY_GATE,VALLEY_RUIN,VALLEY_TOWER,VALLEY_WATER_START,VALLEY_WATER_END,VALLEY_WATER_STEP,
+ valleyWaterRow,valleyWaterAt,valleyTerrain,valleyRoadHeight,valleyOnBridge,valleyUnderBridge,valleyAtBank,
+ valleyLayout,valleyPOI,valleyAvoidAutoSpur,buildValleyBridge,buildValleyLandmark,valleyPlantings,valleyMeadowMotion} from "../world/grassland-valley";
 import {CHANNEL as WORKSPACE_CHANNEL} from "../workspace/bridge";
 import {
   ABILITY_POINTS_PER_LEVEL, availableStatPoints, CRIT_LIMIT,
@@ -27,6 +34,10 @@ import {
 import { renderArmorWorkshop } from "../game/armor-workshop";
 import { BICYCLE, MOUNT_SECONDS, VEHICLES, VEHICLE_ORDER, advanceMountAttempt,
  readVehicles, startMountAttempt } from "../game/vehicles";
+
+import {breakGrasslandPart,grasslandAttackProfile,grasslandBattleCue,grasslandHitDamage,grasslandMove,GRASSLAND_CHASE_DISTANCE,GRASSLAND_CORE,GRASSLAND_CORE_RADII,GRASSLAND_BODY,GRASSLAND_BODY_RADII,
+ isGrasslandColossus,isGrasslandRecovering,lockGrasslandAttack,pickGrasslandMove,startGrasslandRecovery} from "../game/grassland-colossus";
+import "../game/grassland-colossus.css";
 
 'use strict';
 const $=id=>document.getElementById(id),C=$('view'),TAU=Math.PI*2,CH=128;let LIMIT=384;
@@ -136,8 +147,8 @@ const STAT=[
  ['crit','会心率','1ポイントで会心率 +0.04ポイント'],
  ['luck','幸運','1ポイントで追加素材の獲得率 +0.09ポイント'],
 ];
-const initial=()=>{const base={mapRevision:4,pace:100,lv:1,xp:0,sp:0,kp:0,stats:Object.fromEntries(STAT.map(a=>[a[0],0])),skills:{},mat:{},items:{med:0,stim:0,repair:0},buffs:{stim:0},weapons:[1,...Array(9).fill(0)],weapon:0,armor:[1,...Array(10).fill(0)],armorSel:0,...readVehicles({}),clears:Array(10).fill(0),discovered:[0],kills:Array(10).fill(0),species:{},parts:{},best:{},quests:Array(10).fill(0),questClaim:Array(10).fill(0),deaths:0,play:0,px:HOME.x,pz:HOME.z+4};return {...base,...migrateArsenal(base,ARSENAL)}};
-function load(){try{let d=JSON.parse(localStorage.getItem(SAVE)||'null');if(d&&d.lv>=1&&d.stats&&d.weapons?.length===10){let base=initial();if(d.mapRevision!==4){d.px=HOME.x;d.pz=HOME.z+4;d.mapRevision=4}return {...base,...d,...normalizeAbilities(d.stats,d.sp),skills:migrateSkillRanks(d.skills),...readVehicles(d),...migrateArsenal(d,ARSENAL),items:{...base.items,...(d.items||{})},buffs:{...base.buffs,...(d.buffs||{})}}}}catch{}return initial()}
+const initial=()=>{const base={mapRevision:4,pace:100,lv:1,xp:0,sp:0,kp:0,stats:Object.fromEntries(STAT.map(a=>[a[0],0])),skills:{},mat:{},items:{med:0,stim:0,repair:0},buffs:{stim:0},weapons:[1,...Array(9).fill(0)],weapon:0,armor:[1,...Array(10).fill(0)],armorSel:0,...readVehicles({}),clears:Array(10).fill(0),discovered:[0],kills:Array(10).fill(0),species:{},parts:{},best:{},quests:Array(10).fill(0),questClaim:Array(10).fill(0),firstHuntDone:false,deaths:0,play:0,px:HOME.x,pz:HOME.z+4};return {...base,...migrateArsenal(base,ARSENAL)}};
+function load(){try{let d=JSON.parse(localStorage.getItem(SAVE)||'null');if(d&&d.lv>=1&&d.stats&&d.weapons?.length===10){let base=initial();if(d.mapRevision!==4){d.px=HOME.x;d.pz=HOME.z+4;d.mapRevision=4}return {...base,...d,firstHuntDone:readFirstHuntDone(d),...normalizeAbilities(d.stats,d.sp),skills:migrateSkillRanks(d.skills),...readVehicles(d),...migrateArsenal(d,ARSENAL),items:{...base.items,...(d.items||{})},buffs:{...base.buffs,...(d.buffs||{})}}}}catch{}return initial()}
 let S=load();let state='title',tab='stats',sim=0,keys={},fire=false,aim=false,jumpPending=false,joyX=0,joyY=0,mount=-1,vehicleHP=0,hitFlash=0,damageFlash=0,muzzle=0,recoil=0,toastTime=0,recall=0,waypoint=null,shootTimer=0,reloading=0,reloadTotal=1,ammo=activeWeapon().mag,lastHit=-100,healCD=0,dashCD=0,secondCD=0,deadTimer=0,notifId=0,worldDirty=true,fxClock=0,fps=60;
 const P={x:clamp(S.px||HOME.x,2,W-2),z:clamp(S.pz||HOME.z+4,2,H-2),y:0,yaw:0,pitch:-.05,vx:0,vz:0,vy:0,hp:100,ground:true,jumps:0,phase:0,speed:0};let enemies=[],projectiles=[],particles=[],trails=[],floaters=[],deadBodies=[],lastTarget=null,targetPart=null,spawnT=0,saveT=0;const activeBoss=new Map();
 const xpNeed=()=>Math.ceil(28+S.lv*8+Math.pow(S.lv,1.25)*.8),skill=k=>Boolean(S.skills[k]),effect=(key,fallback)=>skillAmount(S.skills,key,fallback);
@@ -164,7 +175,8 @@ function regionDistance(x,z,zr){return Math.hypot(x-zr.x,z-zr.z)}
 // WORLD DESIGN v1.3: authored terrain profiles and path networks, in local metres.
 // Every region shares only its four border junctions, not its internal layout.
 const WORLD_DESIGN=[
-{tag:'風渡る丘陵',amp:15,rough:2.5,hills:[[-210,-150,27,110],[220,140,38,105],[-170,250,22,85],[280,-220,24,90]],paths:[[[0,0],[-50,-65],[-115,-130],[-65,-225],[0,-448]],[[0,0],[85,38],[120,126],[245,150],[310,65],[448,0]],[[0,0],[-85,70],[-130,195],[-60,310],[0,448]],[[-448,0],[-335,45],[-240,8],[-155,-45],[-50,-65]],[[120,126],[90,245],[-60,310]],[[-240,8],[-210,145],[-130,195]]],poi:[[-190,-120,'ruin','風化した石の遺跡'],[175,90,'nest','草原の甲虫塚'],[-230,205,'outpost','狩人の見張り台'],[270,-175,'arch','風の岩門'],[225,260,'falls','水音の滝'],[-110,-260,'bones','古い骨の谷'],[-82,-121,'ruin','草原の見張り門'],[87,-90,'nest','前線の甲虫塚']]},
+{tag:'石橋を渡る風の谷',amp:12,rough:1.8,hills:[[-212,-150,22,106],[222,148,31,117],[-168,253,22,85],[285,-215,25,92]],
+ paths:valleyLayout(Z[0],HOME),poi:[...valleyPOI(Z[0]),[175,90,'nest','草原の甲虫塚'],[270,-175,'arch','風の岩門'],[225,260,'falls','水音の滝'],[-110,-260,'bones','古い骨の谷'],[-82,-121,'ruin','草原の見張り門'],[87,-90,'nest','前線の甲虫塚']]},
 {tag:'深緑の迷宮',amp:24,rough:4,hills:[[-250,-150,54,100],[230,-130,43,115],[-180,240,45,110],[245,230,56,100]],paths:[[[0,0],[-90,-65],[-155,-165],[-90,-290],[0,-448]],[[0,0],[45,80],[138,142],[265,143],[330,65],[448,0]],[[0,0],[-65,115],[-185,160],[-135,300],[0,448]],[[-448,0],[-320,-45],[-260,80],[-180,50],[-90,-65]],[[138,142],[75,250],[-135,300]],[[-155,-165],[55,-240],[250,-180],[330,65]]],poi:[[-238,-92,'tree','巨樹の根洞'],[213,-216,'web','蜘蛛の巣の森'],[-265,190,'ruin','苔むす神殿'],[258,235,'falls','深森の滝'],[65,275,'web','繭の群生地'],[-85,-300,'arch','古木の門']]},
 {tag:'崩壊した郊外',amp:8,rough:1.8,hills:[[-250,-250,16,120],[280,250,18,110]],paths:[[[0,0],[60,-62],[10,-145],[-105,-195],[-40,-325],[0,-448]],[[0,0],[90,48],[155,15],[220,110],[340,83],[448,0]],[[0,0],[-75,65],[-35,180],[95,240],[0,448]],[[-448,0],[-320,25],[-205,-70],[-115,-40],[0,0]],[[-205,-70],[-255,-190],[-105,-195]],[[-75,65],[-200,140],[-175,280],[-35,180]],[[155,15],[218,-120],[155,-250],[-105,-195]],[[220,110],[260,265],[95,240]]],poi:[[-220,-125,'school','崩れた学校'],[220,190,'park','廃墟公園'],[-270,200,'waterTower','給水塔'],[235,-225,'garage','廃車の集積場'],[-100,300,'ruin','崩落した集合住宅'],[300,310,'outpost','放送塔跡']]},
 {tag:'立体崩壊都市',amp:9,rough:2,hills:[[-235,250,13,130],[300,-220,18,135]],paths:[[[0,0],[75,-60],[32,-140],[-95,-195],[-25,-320],[0,-448]],[[0,0],[120,42],[185,-32],[285,12],[345,105],[448,0]],[[0,0],[-50,95],[40,175],[-85,300],[0,448]],[[-448,0],[-355,90],[-215,55],[-140,-65],[0,0]],[[-215,55],[-260,-180],[-95,-195]],[[185,-32],[230,-185],[110,-265],[-95,-195]],[[40,175],[170,210],[285,150],[345,105]],[[-215,55],[-235,205],[-85,300]]],poi:[[-250,-150,'tower','中央電波塔'],[230,210,'park','中央記念広場'],[-245,250,'wheel','廃遊園地'],[270,-235,'ruin','倒壊高層ビル'],[95,300,'highway','高架道路跡'],[-310,-280,'garage','地下鉄入口']]},
@@ -175,28 +187,29 @@ const WORLD_DESIGN=[
 {tag:'終焉の大地',amp:47,rough:5,hills:[[-275,-230,75,110],[260,-235,70,105],[-260,260,63,100],[280,280,80,110]],paths:[[[0,0],[-75,-90],[-160,-195],[-65,-295],[0,-448]],[[0,0],[85,65],[150,142],[285,142],[350,70],[448,0]],[[0,0],[-90,95],[-190,195],[-65,310],[0,448]],[[-448,0],[-340,-85],[-240,10],[-160,-195]],[[285,142],[220,310],[-65,310]],[[-190,195],[-300,270],[-340,-85]]],poi:[[-280,-225,'bones','巨獣の墓場'],[275,-245,'obelisk','災厄の黒塔'],[-280,265,'ruin','崩れた古代砦'],[290,280,'crystal','紫電の峡谷'],[-120,-325,'arch','黒い大門'],[120,320,'obelisk','荒野の石柱']]},
 {tag:'星環の異界',amp:50,rough:4,hills:[[-265,-225,80,105],[260,-245,84,110],[-265,265,65,100],[270,280,94,105]],paths:[[[0,0],[65,-75],[-110,-190],[-60,-310],[0,-448]],[[0,0],[90,70],[150,142],[285,142],[345,45],[448,0]],[[0,0],[-100,85],[-170,205],[-65,310],[0,448]],[[-448,0],[-350,80],[-250,-30],[-110,-190]],[[285,142],[240,280],[-65,310]],[[-170,205],[-300,275],[-350,80]]],poi:[[-280,-240,'ring','古代の巨大星環'],[280,-240,'crystal','星晶の群生地'],[-280,255,'float','浮遊岩群'],[280,280,'obelisk','異界の塔'],[-125,-325,'ruin','失われた神殿'],[120,320,'ring','星界への門']]}
 ];
+const grasslandFinds=resolveGrasslandFinds(Z[0],WORLD_DESIGN[0].poi);
 const BIOME_ATMOS=[[.69,.81,.87],[.48,.64,.58],[.70,.75,.70],[.72,.73,.70],[.85,.70,.48],[.66,.79,.88],[.53,.35,.28],[.43,.32,.32],[.40,.35,.46],[.47,.39,.66]];
-const CHANNELS=Z.map((z,i)=>[0,1,4,5,6,7,8,9].includes(i)?{x:z.x+218,z:z.z+142,half: i===0?34:45,w:i===0?7:10,depth:[8,18,0,0,26,28,26,16,33,28][i],kind:['water','water','','','dry','ice','lava','acid','rift','rift'][i]}:null);
+const CHANNELS=Z.map((z,i)=>[1,4,5,6,7,8,9].includes(i)?{x:z.x+218,z:z.z+142,half: i===0?34:45,w:i===0?7:10,depth:[8,18,0,0,26,28,26,16,33,28][i],kind:['water','water','','','dry','ice','lava','acid','rift','rift'][i]}:null);
 // Liquid pools are placed off the main roads. Frozen/energy surfaces have separate visuals.
 const POOLS=Z.flatMap((z,i)=>{let a={0:[-205,110,29,'water'],1:[-190,235,43,'water'],4:[248,267,33,'water'],5:[-215,170,48,'ice'],6:[-237,220,32,'lava'],7:[-210,245,35,'acid'],8:[248,280,32,'rift'],9:[245,283,32,'rift']}[i];return a?[{x:z.x+a[0],z:z.z+a[1],r:a[2],kind:a[3],zone:i,y:0}]:[]});
 function channelX(ch,z){return ch.x+24*Math.sin((z-ch.z)/107)+11*Math.sin((z-ch.z)/49)}
 function channelMask(ch,z,zr){return smooth((410-Math.abs(z-zr.z))/90)}
-function rawTerrain(x,z,zr=zoneAt(x,z)){let D=WORLD_DESIGN[zr.i],u=x-zr.x,v=z-zr.z,edge=Math.min(CELL/2-Math.abs(u),CELL/2-Math.abs(v)),fade=smooth(edge/62),n=noise(x/90,z/90,11+zr.i),fine=noise(x/28,z/28,31+zr.i),y=2+((n-.40)*D.amp+(fine-.5)*D.rough*2)*fade;for(let [hx,hz,h,s] of D.hills){let d=((u-hx)**2+(v-hz)**2)/(s*s);if(d<12)y+=h*Math.exp(-d*1.65)*fade}if(zr.i===4)y+=(.5+.5*Math.sin(u/19+v/56+Math.sin(v/47)))*7*fade;if(zr.i>=5&&zr.i!==7)y+=Math.pow(Math.abs(Math.sin(u/53+v/67)),3)*D.rough*1.5*fade;let ch=CHANNELS[zr.i];if(ch){let d=Math.abs(x-channelX(ch,z)),k=channelMask(ch,z,zr);y-=ch.depth*Math.exp(-Math.pow(d/(ch.half*.49),2))*k;}return y}
+function rawTerrain(x,z,zr=zoneAt(x,z)){let D=WORLD_DESIGN[zr.i],u=x-zr.x,v=z-zr.z,edge=Math.min(CELL/2-Math.abs(u),CELL/2-Math.abs(v)),fade=smooth(edge/62),n=noise(x/90,z/90,11+zr.i),fine=noise(x/28,z/28,31+zr.i),y=2+((n-.40)*D.amp+(fine-.5)*D.rough*2)*fade;for(let [hx,hz,h,s] of D.hills){let d=((u-hx)**2+(v-hz)**2)/(s*s);if(d<12)y+=h*Math.exp(-d*1.65)*fade}if(zr.i===4)y+=(.5+.5*Math.sin(u/19+v/56+Math.sin(v/47)))*7*fade;if(zr.i>=5&&zr.i!==7)y+=Math.pow(Math.abs(Math.sin(u/53+v/67)),3)*D.rough*1.5*fade;let ch=CHANNELS[zr.i];if(ch){let d=Math.abs(x-channelX(ch,z)),k=channelMask(ch,z,zr);y-=ch.depth*Math.exp(-Math.pow(d/(ch.half*.49),2))*k;}return zr.i===0?valleyTerrain(x,z,y):y}
 // Compile all paths and their grades once. Chunk-local segment lists avoid full-world searches.
 const PATHS=[],ROAD_BINS=new Map();
 function roadBin(x,z){return Math.floor(x/CHUNK)+','+Math.floor(z/CHUNK)}
-function pathHeight(x,z,zr){return Math.max(-4,rawTerrain(x,z,zr))}
+function pathHeight(x,z,zr){const y=Math.max(-4,rawTerrain(x,z,zr));return zr.i===0?valleyRoadHeight(x,z,y):y}
 for(let zr of Z){let D=WORLD_DESIGN[zr.i],ch=CHANNELS[zr.i];if(ch){ch.y=Math.max(3,(pathHeight(ch.x-ch.half,ch.z,zr)+pathHeight(ch.x+ch.half,ch.z,zr))/2)+.35;}
  let layout=D.paths.map(p=>p.map(q=>q.slice()));if(ch)layout[1]=[[0,0],[72,66],[150,142],[285,142],[350,65],[448,0]];
  let bossOffset=bossZ(zr)-zr.z;layout.push([[0,0],[bossOffset>0?32:-32,bossOffset*.38],[bossOffset>0?-12:12,bossOffset*.77],[0,bossOffset]]);
- let basePaths=layout.slice();for(let [u,v,kind] of D.poi){let best=Infinity,a=null;for(let path of basePaths)for(let j=0;j<path.length-1;j++){let p=path[j],q=path[j+1],dx=q[0]-p[0],dz=q[1]-p[1],t=clamp(((u-p[0])*dx+(v-p[1])*dz)/(dx*dx+dz*dz||1),0,1),x=p[0]+dx*t,z=p[1]+dz*t,dd=Math.hypot(u-x,v-z);if(dd<best){best=dd;a=[x,z]}}if(a&&best>28&&best<220){let dx=(u-a[0])/best,dz=(v-a[1])/best,stop=Math.min(20,best*.30);layout.push([a,[lerp(a[0],u,.53)+dz*7,lerp(a[1],v,.53)-dx*7],[u-dx*stop,v-dz*stop]])}}
+ let basePaths=layout.slice();for(let [u,v,kind] of D.poi){if(zr.i===0&&valleyAvoidAutoSpur(u,v,zr))continue;let best=Infinity,a=null;for(let path of basePaths)for(let j=0;j<path.length-1;j++){let p=path[j],q=path[j+1],dx=q[0]-p[0],dz=q[1]-p[1],t=clamp(((u-p[0])*dx+(v-p[1])*dz)/(dx*dx+dz*dz||1),0,1),x=p[0]+dx*t,z=p[1]+dz*t,dd=Math.hypot(u-x,v-z);if(dd<best){best=dd;a=[x,z]}}if(a&&best>28&&best<220){let dx=(u-a[0])/best,dz=(v-a[1])/best,stop=Math.min(20,best*.30);layout.push([a,[lerp(a[0],u,.53)+dz*7,lerp(a[1],v,.53)-dx*7],[u-dx*stop,v-dz*stop]])}}
  for(let [idx,local] of layout.entries()){
   if(ch&&idx===1){local=[[0,0],[72,66],[150,142],[285,142],[350,65],[448,0]];}let pts=local.map(([x,z])=>({x:zr.x+x,z:zr.z+z,y:pathHeight(zr.x+x,zr.z+z,zr)}));
   // The base/camp and matching border crossings are fixed to safe grades.
-  for(let p of pts){if(Math.hypot(p.x-zr.x,p.z-zr.z)<1||Math.abs(p.x-zr.x)>=447||Math.abs(p.z-zr.z)>=447)p.y=2;if(Math.hypot(p.x-zr.x,p.z-bossZ(zr))<1)p.y=3;if(ch&&Math.abs(p.z-ch.z)<18&&Math.abs(p.x-ch.x)<130)p.y=ch.y;}
+  for(let p of pts){if(Math.hypot(p.x-zr.x,p.z-zr.z)<1||Math.abs(p.x-zr.x)>=447||Math.abs(p.z-zr.z)>=447)p.y=2;if(Math.hypot(p.x-zr.x,p.z-bossZ(zr))<1)p.y=3;if(zr.i===0&&valleyOnBridge(p.x,p.z,.1))p.y=VALLEY_BRIDGE.deckY;if(ch&&Math.abs(p.z-ch.z)<18&&Math.abs(p.x-ch.x)<130)p.y=ch.y;}
   // Catmull-Rom curve, with all junction points preserved exactly. For bridges use straight deck spans.
-  let rounded=[pts[0]];for(let j=0;j<pts.length-1;j++){let a=pts[Math.max(0,j-1)],b=pts[j],c=pts[j+1],d=pts[Math.min(pts.length-1,j+2)];let n=Math.max(2,Math.ceil(Math.hypot(c.x-b.x,c.z-b.z)/20));for(let k=1;k<=n;k++){let t=k/n,f=(a,b,c,d)=>.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);let linear=ch&&idx===1;rounded.push({x:linear?lerp(b.x,c.x,t):clamp(f(a.x,b.x,c.x,d.x),zr.x-448,zr.x+448),z:linear?lerp(b.z,c.z,t):clamp(f(a.z,b.z,c.z,d.z),zr.z-448,zr.z+448),y:lerp(b.y,c.y,t)})}}
-  let w=(zr.i===2?5:zr.i===3?7.6:idx<4?4.5:3.0);if(idx>3&&zr.i===2)w=3.0;
+  let rounded=[pts[0]];for(let j=0;j<pts.length-1;j++){let a=pts[Math.max(0,j-1)],b=pts[j],c=pts[j+1],d=pts[Math.min(pts.length-1,j+2)];let n=Math.max(2,Math.ceil(Math.hypot(c.x-b.x,c.z-b.z)/(zr.i===0?7:20)));for(let k=1;k<=n;k++){let t=k/n,f=(a,b,c,d)=>.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);let linear=(ch&&idx===1)||(zr.i===0&&valleyOnBridge(b.x,b.z,.1)&&valleyOnBridge(c.x,c.z,.1));rounded.push({x:linear?lerp(b.x,c.x,t):clamp(f(a.x,b.x,c.x,d.x),zr.x-448,zr.x+448),z:linear?lerp(b.z,c.z,t):clamp(f(a.z,b.z,c.z,d.z),zr.z-448,zr.z+448),y:lerp(b.y,c.y,t)})}}
+  let w=(zr.i===2?5:zr.i===3?7.6:idx<4?4.5:3.0);if(idx>3&&zr.i===2)w=3.0;if(zr.i===0)w=idx<=3?(idx===3?3.38:3.8):1.95;
   let route={zone:zr.i,points:rounded,width:w,main:idx<4};PATHS.push(route);
   for(let j=0;j<rounded.length-1;j++){let a=rounded[j],b=rounded[j+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;if(l2<.01)continue;let seg={a,b,dx,dz,l2,w,zone:zr.i,main:idx<4};let pad=w+24;for(let cz=Math.floor((Math.min(a.z,b.z)-pad)/CHUNK);cz<=Math.floor((Math.max(a.z,b.z)+pad)/CHUNK);cz++)for(let cx=Math.floor((Math.min(a.x,b.x)-pad)/CHUNK);cx<=Math.floor((Math.max(a.x,b.x)+pad)/CHUNK);cx++){let k=cx+','+cz;if(!ROAD_BINS.has(k))ROAD_BINS.set(k,[]);ROAD_BINS.get(k).push(seg)}}
  }
@@ -205,15 +218,15 @@ function pathInfo(x,z){let best=null,d2=Infinity;for(let s of ROAD_BINS.get(road
 for(let p of POOLS){p.y=rawTerrain(p.x,p.z,Z[p.zone])-.7;}
 function poolAt(x,z){let p=POOLS.find(p=>Math.hypot(x-p.x,z-p.z)<p.r);return p||null}
 function channelAt(x,z){let zr=zoneAt(x,z),ch=CHANNELS[zr.i];if(!ch||channelMask(ch,z,zr)<.45||Math.abs(x-channelX(ch,z))>ch.w*.64)return null;return ch}
-function heightAt(x,z){let zr=zoneAt(x,z),y=rawTerrain(x,z,zr),p=pathInfo(x,z),ch=CHANNELS[zr.i];if(p){let s=1-smooth((p.d-p.w)/(zr.i===2||zr.i===3?12:21)),under=ch&&Math.abs(z-ch.z)<ch.w*1.1&&Math.abs(x-ch.x)<ch.half-3;if(!under)y=lerp(y,p.y,s*.99)}
+function heightAt(x,z){let zr=zoneAt(x,z),y=rawTerrain(x,z,zr),p=pathInfo(x,z),ch=CHANNELS[zr.i];if(p){let s=1-smooth((p.d-p.w)/(zr.i===2||zr.i===3?12:21)),under=ch&&Math.abs(z-ch.z)<ch.w*1.1&&Math.abs(x-ch.x)<ch.half-3;if(!under&&!(zr.i===0&&(valleyUnderBridge(x,z)||valleyAtBank(x,z,.8))))y=lerp(y,p.y,s*.99)}
 
  // Camp plateau and boss arena are kept usable; large arenas blend gently into the land.
  let d=regionDistance(x,z,zr);y=lerp(2,y,smooth((d-(zr.i===0?36:18))/44));let db=Math.hypot(x-zr.x,z-bossZ(zr)),ar=Math.min(185,Math.max(19,zr.bossSize*.35+12));y=lerp(3,y,smooth((db-ar)/(zr.i>6?90:45)));
  for(let p of POOLS){let d=Math.hypot(x-p.x,z-p.z);if(d<p.r*1.25){let k=1-smooth((d-p.r*.82)/(p.r*.43)),bottom=p.kind==='ice'?p.y+.02:p.y-1.5;y=lerp(y,bottom,k)}}
  if(ch&&Math.abs(z-ch.z)<18&&Math.abs(x-ch.x)>=ch.half-7&&Math.abs(x-ch.x)<ch.half+45){let k=(1-smooth((Math.abs(z-ch.z)-ch.w/2)/10))*(1-smooth((Math.abs(x-ch.x)-ch.half-5)/35));y=lerp(y,ch.y,k)}
-return zr.i===0?pioneerGrade(x,z,y,HOME):y}
-function waterAt(x,z){let p=poolAt(x,z);if(p&&['water','acid'].includes(p.kind))return p;let ch=channelAt(x,z);if(ch&&['water','acid'].includes(ch.kind))return {y:heightAt(x,z)+.7,kind:ch.kind};return null}
-function surfaceAt(x,z,y,normalY=1,paintRoad=true){let zr=zoneAt(x,z),p=pathInfo(x,z),pool=poolAt(x,z),ch=channelAt(x,z);if(pool&&pool.kind==='ice')return {tile:11,col:[.65,.86,.98]};if(ch&&(!p||p.d>p.w||Math.abs(z-ch.z)<ch.w)&&Math.abs(x-channelX(ch,z))<ch.w*.6){if(ch.kind==='water'||ch.kind==='acid')return {tile:9,col:[.7,.9,.9]};if(ch.kind==='lava'||ch.kind==='rift')return {tile:13,col:ch.kind==='lava'?[1.25,.29,.035]:[.73,.22,1.2]};if(ch.kind==='ice')return {tile:11,col:[.66,.84,.95]};return {tile:10,col:[.80,.62,.42]}}
+if(zr.i!==0)return y;return pioneerGrade(x,z,valleyUnderBridge(x,z)?Math.min(y,VALLEY_BRIDGE.deckY-.59):valleyAtBank(x,z,.65)?y:valleyRoadHeight(x,z,y),HOME)}
+function waterAt(x,z){const stream=valleyWaterAt(x,z);if(stream)return stream;let p=poolAt(x,z);if(p&&['water','acid'].includes(p.kind))return p;let ch=channelAt(x,z);if(ch&&['water','acid'].includes(ch.kind))return {y:heightAt(x,z)+.7,kind:ch.kind};return null}
+function surfaceAt(x,z,y,normalY=1,paintRoad=true){let zr=zoneAt(x,z),p=pathInfo(x,z),pool=poolAt(x,z),ch=channelAt(x,z);if(zr.i===0&&valleyWaterAt(x,z))return paintRoad?{tile:9,col:[.60,.83,.89]}:{tile:10,col:[.61,.57,.48]};if(pool&&pool.kind==='ice')return {tile:11,col:[.65,.86,.98]};if(ch&&(!p||p.d>p.w||Math.abs(z-ch.z)<ch.w)&&Math.abs(x-channelX(ch,z))<ch.w*.6){if(ch.kind==='water'||ch.kind==='acid')return {tile:9,col:[.7,.9,.9]};if(ch.kind==='lava'||ch.kind==='rift')return {tile:13,col:ch.kind==='lava'?[1.25,.29,.035]:[.73,.22,1.2]};if(ch.kind==='ice')return {tile:11,col:[.66,.84,.95]};return {tile:10,col:[.80,.62,.42]}}
  if(paintRoad&&p&&p.d<p.w&&!withinPioneerStreets(x,z,HOME)){let urban=zr.i===2||zr.i===3;return {tile:urban?1:zr.i===5?11:zr.i===6||zr.i>=7?10:8,col:urban?[.89,.91,.9]:zr.i===5?[.74,.81,.86]:zr.i===6?[.56,.51,.47]:zr.i>=7?[.77,.53,.52]:[.78,.72,.61]}}
  let n=noise(x/47,z/47,91+zr.i),nn=noise(x/11,z/11,19+zr.i),base=rgb(zr.ground),tile=[0,0,0,2,8,11,10,10,10,10][zr.i];if(normalY<.80){tile=10;return {tile,col:base.map((c,i)=>Math.min(1.12,.50+c*.45+(i===0?.04:0)))}}if(zr.i===0||zr.i===1){if(n<.28)tile=8;else if(n>.75&&zr.i===1)tile=10;}if(zr.i===2||zr.i===3){tile=n>.62?2:0;}if(zr.i===5&&n<.27)tile=10;let f=.82+.22*n+.10*nn;let col=base.map(v=>(.48+v*.72)*f);if(zr.i===4)col=[1.0,.88,.64].map(v=>v*f);if(zr.i===7)col=[.95,.62,.48].map(v=>v*f);if(zr.i===8)col=[.67,.56,.70].map(v=>v*f);if(zr.i===9)col=[.69,.61,.98].map(v=>v*f);return {tile,col}}
 
@@ -233,9 +246,9 @@ function generateChunk(cx,cz){let zr=zoneAt(cx*CHUNK+64,cz*CHUNK+64),D=WORLD_DES
  const solidBox=(x,z,w,l,y,h,extra={})=>boxes.push({x,z,w,l,y,h,...extra});
  const pole=(x,z,h,w,col=0x84674f,y=heightAt(x,z))=>add('trunk',x,y+h/2,z,w,h,w,col);
  const seg=(k,a,b,w,col,near=false,depth=w)=>{limb(g,k,a,b,w,depth,col);if(!near)limb(far,k,a,b,w,depth,col)};
- const safe=(x,z,pad=0)=>{if(x<4||x>W-4||z<4||z>H-4||poolAt(x,z)||channelAt(x,z))return false;let a=zoneAt(x,z),d=Math.hypot(x-a.x,z-bossZ(a)),ar=Math.min(190,Math.max(25,a.bossSize*.45+14));if(regionDistance(x,z,a)<(a.i===0?37:23)+pad||d<ar+pad)return false;let p=pathInfo(x,z);if(p&&p.d<p.w+pad+2)return false;let ch=CHANNELS[a.i];if(ch&&Math.abs(z-ch.z)<16+pad&&Math.abs(x-ch.x)<ch.half+25)return false;if(a.i===0&&inTown(x,z,8+pad))return false;return true};
+ const safe=(x,z,pad=0)=>{if(x<4||x>W-4||z<4||z>H-4||poolAt(x,z)||channelAt(x,z)||valleyAtBank(x,z,.65+pad))return false;let a=zoneAt(x,z),d=Math.hypot(x-a.x,z-bossZ(a)),ar=Math.min(190,Math.max(25,a.bossSize*.45+14));if(regionDistance(x,z,a)<(a.i===0?37:23)+pad||d<ar+pad)return false;let p=pathInfo(x,z);if(p&&p.d<p.w+pad+2)return false;let ch=CHANNELS[a.i];if(ch&&Math.abs(z-ch.z)<16+pad&&Math.abs(x-ch.x)<ch.half+25)return false;if(a.i===0&&inTown(x,z,8+pad))return false;return true};
  function rock(x,z,s,i,collide=true,col=zr.accent){let y=heightAt(x,z);add('rock',x,y+s*.17,z,s,s*.84,s*.88,col,r(i,8)*TAU);if(collide&&s>3)solidBox(x,z,s*.64,s*.60,y,s*.56);}
- function tree(x,z,s,i,dead=false){let y=heightAt(x,z),pine=zr.i===5||zr.i===1&&r(i,4)>.62,green=zr.i===9?0xac4563:zr.i===0?0x91af64:zr.i===1?0x6e914f:0x7e945f;let trunkW=s*(dead?.08:.095);add('trunk',x,y+s*.36,z,trunkW,s*.75,trunkW,dead?0x4b3f41:0x9a7755);solidBox(x,z,trunkW*.85,trunkW*.85,y,s*.72);if(dead){for(let j=0;j<4;j++){let a=r(i,j+20)*TAU,bb=[x+Math.cos(a)*s*.32,y+s*(.65+j*.055),z+Math.sin(a)*s*.32];seg('branch',[x,y+s*(.33+j*.1),z],bb,trunkW*.46,0x6e5148);seg('branch',bb,[bb[0]+Math.cos(a+.7)*s*.13,bb[1]+s*.14,bb[2]+Math.sin(a+.7)*s*.13],trunkW*.21,0x65504b,true)}return;}
+ function tree(x,z,s,i,dead=false){let y=heightAt(x,z),pine=zr.i===5||zr.i===1&&r(i,4)>.62||zr.i===0&&(x>705?r(i,4)>.24:r(i,4)>.83),green=zr.i===9?0xac4563:zr.i===0?[0x798b4f,0x8eaa60,0x6d864c,0x9eaa61,0x567044][Math.floor(r(i,5)*5)]:zr.i===1?0x6e914f:0x7e945f;let trunkW=s*(dead?.08:.095);add('trunk',x,y+s*.36,z,trunkW,s*.75,trunkW,dead?0x4b3f41:0x9a7755);solidBox(x,z,trunkW*.85,trunkW*.85,y,s*.72);if(dead){for(let j=0;j<4;j++){let a=r(i,j+20)*TAU,bb=[x+Math.cos(a)*s*.32,y+s*(.65+j*.055),z+Math.sin(a)*s*.32];seg('branch',[x,y+s*(.33+j*.1),z],bb,trunkW*.46,0x6e5148);seg('branch',bb,[bb[0]+Math.cos(a+.7)*s*.13,bb[1]+s*.14,bb[2]+Math.sin(a+.7)*s*.13],trunkW*.21,0x65504b,true)}return;}
  if(pine){for(let j=0;j<4;j++){let q=1-j*.19;add('conifer',x,y+s*(.43+j*.145),z,s*.65*q,s*.49*q,s*.65*q,zr.i===5?0xb9c9c5:green,r(i,j)*TAU);if(zr.i===5)add('conifer',x,y+s*(.48+j*.145),z,s*.63*q,s*.40*q,s*.63*q,0xe2e9e8,0,0,0,true)}}else{for(let j=0;j<3;j++){let a=r(i,j+17)*TAU,b=[x+Math.cos(a)*s*.20,y+s*(.69+j*.055),z+Math.sin(a)*s*.20];seg('branch',[x,y+s*.43,z],b,trunkW*.45,0x87684c);add('bush',...b,s*.61,s*.39,s*.59,green,a);add('bush',b[0],b[1]+s*.105,b[2],s*.41,s*.27,s*.43,green,a,0,0,true)}add('bush',x,y+s*.89,z,s*.56,s*.37,s*.56,green,r(i,5)*TAU)}add('shadow',x,y+.045,z,s*.74,1,s*.74,0xffffff,0,0,0,true)}
  function crystal(x,z,s,i,col){let y=heightAt(x,z);for(let j=0;j<5;j++){let a=r(i,j+22)*TAU,k=j===0?1:.35+r(i,j+5)*.45,xx=x+Math.sin(a)*s*.25*(j!==0),zz=z+Math.cos(a)*s*.25*(j!==0);add('crystal',xx,y+s*k*.40,zz,s*k*.36,s*k,s*k*.33,col,a,Math.sin(a)*.32,Math.cos(a)*.25);if(j===0)add('crystal',xx,y+s*k*.50,zz,s*k*.17,s*k*.7,s*k*.14,0xe5d3ff,a,0,0,true)}if(s>5)solidBox(x,z,s*.38,s*.38,y,s*.75)}
  function ruins(x,z,s,i){let y=heightAt(x,z),stone=0xa6a08a;for(let j=0;j<4;j++){let a=j*TAU/4+.2,xx=x+Math.cos(a)*s*.39,zz=z+Math.sin(a)*s*.39,yy=heightAt(xx,zz),h=s*(.24+r(i,j+1)*.43);add('brick',xx,yy+h/2,zz,s*.18,h,s*.16,stone);add('concrete',xx,yy+h+.3,zz,s*.21,.6,s*.19,0xbcb49b);solidBox(xx,zz,s*.18,s*.16,yy,h)}for(let j=0;j<5;j++){let xx=x-s*.5+j*s*.22,zz=z+s*.45,h=s*(.12+r(i,j+10)*.23);add('brick',xx,y+h/2,zz,s*.23,h,s*.11,stone);solidBox(xx,zz,s*.23,s*.11,y,h)}for(let j=0;j<7;j++)rock(x+(r(i,j+23)-.5)*s,z+(r(i,j+33)-.5)*s,1+r(i,j+11)*2,j+i,false,0x98968a)}
@@ -288,10 +301,42 @@ function generateChunk(cx,cz){let zr=zoneAt(cx*CHUNK+64,cz*CHUNK+64),D=WORLD_DES
  else {if(d<.28&&safe(x,z,3))crystal(x,z,2+r(i,8)*9,i,0xa28adb);else if(d<.47&&safe(x,z,2.5))rock(x,z,2+r(i,8)*9,i,true,0x89849f);else if(d>.85&&n>.4&&safe(x,z,3))tree(x,z,5+r(i,8)*8,i);}
  }
  // All authored landmarks are placed once, regardless of chunk boundaries.
- for(let a of Z){let d=WORLD_DESIGN[a.i];if(a.i!==zr.i&&!(Math.floor(a.x/CHUNK)===cx&&Math.floor(a.z/CHUNK)===cz))continue;for(let j=0;j<d.poi.length;j++){let [u,v,k]=d.poi[j],x=a.x+u,z=a.z+v;if(inChunk(x,z))landmark(x,z,k,100+j*13)}let ch=CHANNELS[a.i];if(ch&&inChunk(ch.x,ch.z))bridge(ch);}
+ for(let a of Z){let d=WORLD_DESIGN[a.i];if(a.i!==zr.i&&!(Math.floor(a.x/CHUNK)===cx&&Math.floor(a.z/CHUNK)===cz))continue;for(let j=0;j<d.poi.length;j++){let [u,v,k]=d.poi[j],x=a.x+u,z=a.z+v;if(inChunk(x,z)){
+    if(a.i===0&&Math.abs(x-VALLEY_RUIN.x)<.01&&Math.abs(z-VALLEY_RUIN.z)<.01)buildValleyLandmark('ruin',add,seg,solidBox,heightAt);
+    else if(a.i===0&&Math.abs(x-VALLEY_TOWER.x)<.01&&Math.abs(z-VALLEY_TOWER.z)<.01)buildValleyLandmark('tower',add,seg,solidBox,heightAt);
+    else landmark(x,z,k,100+j*13);
+  }}let ch=CHANNELS[a.i];if(ch&&inChunk(ch.x,ch.z))bridge(ch);}
+ if(zr.i===0){
+  if(inChunk(VALLEY_BRIDGE.x,VALLEY_BRIDGE.z))buildValleyBridge(add,seg,solidBox,heightAt);
+  if(inChunk(VALLEY_GATE.x,VALLEY_GATE.z))buildValleyLandmark('gate',add,seg,solidBox,heightAt);
+  for(const [i,p] of valleyPlantings(cx,cz,CHUNK).entries()){
+    let {x,z,v,kind}=p;
+    const route=pathInfo(x,z),clear=route?route.d-route.w:40;
+    if(clear<1.05||poolAt(x,z)||valleyOnBridge(x,z,4)||inTown(x,z,6))continue;
+    const y=heightAt(x,z);
+    if(kind==='tree'&&safe(x,z,1.35)){tree(x,z,4.9+v*6.4,i+406);continue;}
+    if(kind==='shelf'){
+     const color=[0x99907b,0x8c8676,0xa49b87][i%3],len=2.3+v*5.3,ry=v*1.8;
+     add('rock',x,y+.38,z,len,.99+v*1.2,2.38,color,ry,0,.08);
+     add('rock',x+.27,y+1.01,z,len*.81,.68+v*.71,2.16,0x97917d,ry-.08,0,.06);
+     add('rock',x-.41,y-.05,z,len*.82,.47,2.85,0x797563,ry+.13,0,0,true);
+     if(clear>3.2)solidBox(x,z,1.65,1.30,y,1.30);
+    }else if(kind==='stone'){
+     rock(x,z,.85+v*3.25,i+406,clear>3,[0x777865,0x9b9584,0x716e61][i%3]);
+     for(let j=0;j<3;j++)if(!valleyWaterAt(x+(j-1)*.65,z+.70))add('rubble',x+(j-1)*.65,y+.04,z+.70,.44,.33,.38,0x87826f,i,0,0,true);
+    }else{
+     for(let j=0;j<3;j++)add('blades',x+j*.39,y+.025,z+j*.31,.96+v*.85,1.42+v*.89,1.1,kind==='reed'?0x829452:0x92a064,v*6+j,0,0,true);
+     if(kind==='flower')for(let j=0;j<5;j++){
+       const dx=Math.sin(j*2.39)*.64,dz=Math.cos(j*2.39)*.52,h=.28+v*.23+j*.023;
+       seg('branch',[x+dx,y,z+dz],[x+dx+.045,y+h,z+dz],.033,0x7b8a4d,true);
+       add('bush',x+dx+.045,y+h,z+dz,.15,.09,.14,[0xc9a4c4,0xd5c57e,0xd2cec1][i%3],j,0,0,true);
+     }
+    }
+  }
+ }
  for(let pool of POOLS)if(inChunk(pool.x,pool.z)){let key=pool.kind==='ice'?'ice':['lava','rift'].includes(pool.kind)?'energy':'lake',color=pool.kind==='lava'?0xff4718:pool.kind==='rift'?0xc06ce6:pool.kind==='acid'?0x9db05a:0xffffff;add(key,pool.x,pool.y-.065,pool.z,pool.r*2,.13,pool.r*2,color)}
  // Roadside markers point toward camps, boss territory, and landmarks without filling streets.
- for(let route of PATHS){if(route.zone!==zr.i||!route.main)continue;for(let j=1;j<route.points.length-1;j+=3){let p=route.points[j],next=route.points[j+1],a=Math.atan2(next.x-p.x,next.z-p.z),x=p.x+Math.cos(a)*(route.width+2.2),z=p.z-Math.sin(a)*(route.width+2.2);if(!inChunk(x,z)||regionDistance(x,z,zr)<45||poolAt(x,z))continue;let y=heightAt(x,z);add('wood',x,y+1.1,z,.18,2.2,.18,0x8f785d);add('slat',x,y+2.0,z,1.8,.42,.12,0xbca177,a);add('glow',x,y+2.28,z,.28,.20,.28,0xe1af57,0,0,0,true)}}
+ for(let route of PATHS){if(route.zone!==zr.i||!route.main)continue;for(let j=1;j<route.points.length-1;j+=3){let p=route.points[j],next=route.points[j+1],a=Math.atan2(next.x-p.x,next.z-p.z),x=p.x+Math.cos(a)*(route.width+2.2),z=p.z-Math.sin(a)*(route.width+2.2);if(!inChunk(x,z)||regionDistance(x,z,zr)<45||poolAt(x,z)||valleyAtBank(x,z,2)||valleyOnBridge(x,z,9))continue;let y=heightAt(x,z);add('wood',x,y+1.1,z,.18,2.2,.18,0x8f785d);add('slat',x,y+2.0,z,1.8,.42,.12,0xbca177,a);add('glow',x,y+2.28,z,.28,.20,.28,0xe1af57,0,0,0,true)}}
  if(zr.i===0&&inChunk(HOME.x,HOME.z))buildPioneerTown({home:HOME,heightAt,add,seg,solidBox});
  if(inChunk(zr.x,zr.z)){let x=zr.x,z=zr.z,y=heightAt(x,z);add('concrete',x,y+.08,z,16,.16,16,0xb6b8a4);add('metal',x+5,y+2,z+5,3.5,4,3.5,0x6a9490);add('solid',x+5,y+4.2,z+5,1.6,.4,1.6,0xe7b86c);add('solid',x,y+.22,z,7,.08,7,0x9dc19a);if(zr.i===0){for(let i=0;i<4;i++){let xx=x+(-1.5+i)*9;add('metal',xx,y+1.8,z+12,7,3.6,5,0x7d9890);add('roof',xx,y+4.1,z+12,7.5,1.1,5.5,0x62776e);add('solid',xx,y+1.15,z+9.38,1.3,2.3,.13,0x3e5955);add('solid',xx,y+3.25,z+9.3,3.8,.55,.15,0xd8b674);solidBox(xx,z+12,7,5,y,4.6)}for(let side of [-1,1]){let xx=x+side*23;for(let j=0;j<10;j++){let zz=z-10+j*3.2;add('wood',xx,heightAt(xx,zz)+1.1,zz,.25,2.2,.25,0x8c745a)}add('wood',xx,y+.7,z+4,.18,.15,30,0x9d856a);add('wood',xx,y+1.4,z+4,.18,.15,30,0x9d856a)}}}
  return{cx,cz,g,far,boxes,zr}}
@@ -299,11 +344,29 @@ function generateChunk(cx,cz){let zr=zoneAt(cx*CHUNK+64,cz*CHUNK+64),D=WORLD_DES
 function chunk(cx,cz){let k=cx+','+cz;if(!chunkCache.has(k))chunkCache.set(k,generateChunk(cx,cz));return chunkCache.get(k)}
 function paintRoadRibbons(m,xx,zz,step,pts){let x0=xx*CHUNK,z0=zz*CHUNK,n=pts.length-1;const H=(x,z)=>{let a=clamp((x-x0)/step,0,n-.000001),b=clamp((z-z0)/step,0,n-.000001),i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j,p=pts[j][i][1],q=pts[j+1][i][1],r=pts[j+1][i+1][1],t=pts[j][i+1][1];return u<=v?p+(q-p)*v+(r-q)*u:p+(t-p)*u+(r-t)*v};
 const clip=(poly,axis,bound,sign)=>{let out=[];for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-bound)*sign,db=(b[axis]-bound)*sign;if(da>=0)out.push(a);if((da>=0)!==(db>=0)){let t=da/(da-db);out.push([lerp(a[0],b[0],t),lerp(a[1],b[1],t)])}}return out};
-function strip(s,w,tile,col,offset=.12,centerOffset=0){let l=Math.sqrt(s.l2),dx=s.dx/l,dz=s.dz/l,nx=-dz,nz=dx,rows=Math.max(1,Math.ceil(l/2.6)),cols=Math.max(1,Math.ceil(w*2/2.6));for(let j=0;j<rows;j++){let a=j/rows,b=(j+1)/rows,ax=s.a.x+s.dx*a,az=s.a.z+s.dz*a,bx=s.a.x+s.dx*b,bz=s.a.z+s.dz*b;let c=CHANNELS[s.zone],mx=(ax+bx)*.5,mz=(az+bz)*.5;if(withinPioneerStreets(mx,mz,HOME))continue;if(c&&Math.abs(mz-c.z)<c.w*.6&&Math.abs(mx-c.x)<c.half+5)continue;for(let k=0;k<cols;k++){let q0=lerp(-w,w,k/cols)+centerOffset,q1=lerp(-w,w,(k+1)/cols)+centerOffset,poly=[[ax+nx*q0,az+nz*q0],[bx+nx*q0,bz+nz*q0],[bx+nx*q1,bz+nz*q1],[ax+nx*q1,az+nz*q1]];poly=clip(poly,0,x0,1);if(!poly.length)continue;poly=clip(poly,0,x0+CHUNK,-1);if(!poly.length)continue;poly=clip(poly,1,z0,1);if(!poly.length)continue;poly=clip(poly,1,z0+CHUNK,-1);if(poly.length<3)continue;let pp=poly.map(([x,z])=>[x,H(x,z)+offset,z]);for(let a=1;a<pp.length-1;a++)m.tri(pp[0],pp[a+1],pp[a],tile,[[0,0],[1,1],[0,1]],col,[0,1,0]);}}}
-for(let s of ROAD_BINS.get(xx+','+zz)||[]){let zi=s.zone,urban=zi===2||zi===3;if(Math.max(s.a.x,s.b.x)+s.w+3<x0||Math.min(s.a.x,s.b.x)-s.w-3>x0+CHUNK||Math.max(s.a.z,s.b.z)+s.w+3<z0||Math.min(s.a.z,s.b.z)-s.w-3>z0+CHUNK)continue;if(urban&&s.main)strip(s,s.w+1.5,2,[.81,.82,.77],.10);let tile=urban?1:zi===5?11:zi>=6?10:8,col=urban?[.95,.97,.96]:zi===5?[.72,.82,.87]:zi>=6?[.76,.58,.53]:[.87,.78,.63];strip(s,s.w,tile,col,.17);}
+function strip(s,w,tile,col,offset=.12,centerOffset=0){let l=Math.sqrt(s.l2),dx=s.dx/l,dz=s.dz/l,nx=-dz,nz=dx,rows=Math.max(1,Math.ceil(l/2.6)),cols=Math.max(1,Math.ceil(w*2/2.6));for(let j=0;j<rows;j++){let a=j/rows,b=(j+1)/rows,ax=s.a.x+s.dx*a,az=s.a.z+s.dz*a,bx=s.a.x+s.dx*b,bz=s.a.z+s.dz*b;let c=CHANNELS[s.zone],mx=(ax+bx)*.5,mz=(az+bz)*.5;if(withinPioneerStreets(mx,mz,HOME)||(s.zone===0&&(valleyOnBridge(mx,mz,1.3)||valleyAtBank(mx,mz,.35))))continue;if(c&&Math.abs(mz-c.z)<c.w*.6&&Math.abs(mx-c.x)<c.half+5)continue;for(let k=0;k<cols;k++){let q0=lerp(-w,w,k/cols)+centerOffset,q1=lerp(-w,w,(k+1)/cols)+centerOffset,poly=[[ax+nx*q0,az+nz*q0],[bx+nx*q0,bz+nz*q0],[bx+nx*q1,bz+nz*q1],[ax+nx*q1,az+nz*q1]];poly=clip(poly,0,x0,1);if(!poly.length)continue;poly=clip(poly,0,x0+CHUNK,-1);if(!poly.length)continue;poly=clip(poly,1,z0,1);if(!poly.length)continue;poly=clip(poly,1,z0+CHUNK,-1);if(poly.length<3)continue;let pp=poly.map(([x,z])=>[x,H(x,z)+offset,z]);for(let a=1;a<pp.length-1;a++)m.tri(pp[0],pp[a+1],pp[a],tile,[[0,0],[1,1],[0,1]],col,[0,1,0]);}}}
+for(let s of ROAD_BINS.get(xx+','+zz)||[]){let zi=s.zone,urban=zi===2||zi===3;if(Math.max(s.a.x,s.b.x)+s.w+3<x0||Math.min(s.a.x,s.b.x)-s.w-3>x0+CHUNK||Math.max(s.a.z,s.b.z)+s.w+3<z0||Math.min(s.a.z,s.b.z)-s.w-3>z0+CHUNK)continue;if(urban&&s.main)strip(s,s.w+1.5,2,[.81,.82,.77],.10);let tile=urban?1:zi===5?11:zi>=6?10:8,col=urban?[.95,.97,.96]:zi===5?[.72,.82,.87]:zi>=6?[.76,.58,.53]:[.87,.78,.63];if(zi===0){
+    strip(s,s.w+Math.min(.36,s.w*.12),8,[.72,.67,.50],.11);
+    strip(s,s.w*.95,8,s.main?[.94,.82,.65]:[.84,.75,.58],.15);
+    if(s.main&&step<=8){const q=s.w*.39;for(let sign of [-1,1])strip(s,.23,8,[.70,.58,.43],.183,sign*q);}
+  }else strip(s,s.w,tile,col,.17);}
 }
 
-function buildTerrain(cx,cz,radius){let m=new MeshData();const lod=(x,z)=>{let d=Math.max(Math.abs(x-cx),Math.abs(z-cz));return d<=1?(cfg.quality===0?8:4):d<=3?8:d<=5?16:32;};for(let zz=cz-radius;zz<=cz+radius;zz++)for(let xx=cx-radius;xx<=cx+radius;xx++){let x0=xx*CHUNK,z0=zz*CHUNK;if(x0>=W||x0<0||z0>=H||z0<0)continue;let step=lod(xx,zz),pts=[];const h=(x,z)=>heightAt(clamp(x,0,W-.001),clamp(z,0,H-.001));const sample=(x,z)=>{let n=x===0?lod(xx-1,zz):x===CHUNK?lod(xx+1,zz):step,axis=0;if(n<=step){n=z===0?lod(xx,zz-1):z===CHUNK?lod(xx,zz+1):step;axis=1}if(n<=step)return h(x0+x,z0+z);let v=axis?x:z,lo=Math.floor(v/n)*n,hi=Math.min(CHUNK,lo+n),t=(v-lo)/(hi-lo||1);return axis?lerp(h(x0+lo,z0+z),h(x0+hi,z0+z),t):lerp(h(x0+x,z0+lo),h(x0+x,z0+hi),t)};for(let z=0;z<=CHUNK;z+=step){let row=[];for(let x=0;x<=CHUNK;x+=step)row.push([x0+x,sample(x,z),z0+z]);pts.push(row)}for(let j=0;j<pts.length-1;j++)for(let i=0;i<pts[j].length-1;i++){let p=pts[j][i],q=pts[j+1][i],r=pts[j+1][i+1],v=pts[j][i+1],ny=1/Math.sqrt(1+((v[1]-p[1])/step)**2+((q[1]-p[1])/step)**2);let surf=surfaceAt(p[0]+step/2,p[2]+step/2,(p[1]+q[1]+r[1]+v[1])/4,ny,false);let f=.94+hash(xx*17+i,zz*17+j,9)*.11;m.quad(p,q,r,v,surf.tile,surf.col.map(c=>c*f));}paintRoadRibbons(m,xx,zz,step,pts);}return m.finish()}
+function paintValleyWater(m,cx,cz){
+ const z0=cz*CHUNK,z1=z0+CHUNK;
+ if(z1<VALLEY_WATER_START||z0>VALLEY_WATER_END||cx<1||cx>3)return;
+ // Sample the shared bank spline once per row. Water has the existing
+ // animated shader; the riverbed uses separate solid terrain below it.
+ for(let z=Math.max(z0,VALLEY_WATER_START);z<Math.min(z1,VALLEY_WATER_END);){
+  const nz=Math.min(z+VALLEY_WATER_STEP,z1,VALLEY_WATER_END),a=valleyWaterRow(z),b=valleyWaterRow(nz);
+  if(a&&b&&Math.floor((a.x+b.x)*.5/CHUNK)===cx){
+   const aw=Math.max(.018,a.halfW),bw=Math.max(.018,b.halfW);
+   m.quad([a.x-aw,a.y,a.z],[b.x-bw,b.y,b.z],[b.x+bw,b.y,b.z],[a.x+aw,a.y,a.z],9);
+  }
+  z=nz;
+ }
+}
+function buildTerrain(cx,cz,radius,water){let m=new MeshData();const lod=(x,z)=>{let d=Math.max(Math.abs(x-cx),Math.abs(z-cz));return d<=1?(cfg.quality===0?8:4):d<=3?8:d<=5?16:32;};for(let zz=cz-radius;zz<=cz+radius;zz++)for(let xx=cx-radius;xx<=cx+radius;xx++){let x0=xx*CHUNK,z0=zz*CHUNK;if(x0>=W||x0<0||z0>=H||z0<0)continue;let step=lod(xx,zz),pts=[];const h=(x,z)=>heightAt(clamp(x,0,W-.001),clamp(z,0,H-.001));const sample=(x,z)=>{let n=x===0?lod(xx-1,zz):x===CHUNK?lod(xx+1,zz):step,axis=0;if(n<=step){n=z===0?lod(xx,zz-1):z===CHUNK?lod(xx,zz+1):step;axis=1}if(n<=step)return h(x0+x,z0+z);let v=axis?x:z,lo=Math.floor(v/n)*n,hi=Math.min(CHUNK,lo+n),t=(v-lo)/(hi-lo||1);return axis?lerp(h(x0+lo,z0+z),h(x0+hi,z0+z),t):lerp(h(x0+x,z0+lo),h(x0+x,z0+hi),t)};for(let z=0;z<=CHUNK;z+=step){let row=[];for(let x=0;x<=CHUNK;x+=step)row.push([x0+x,sample(x,z),z0+z]);pts.push(row)}for(let j=0;j<pts.length-1;j++)for(let i=0;i<pts[j].length-1;i++){let p=pts[j][i],q=pts[j+1][i],r=pts[j+1][i+1],v=pts[j][i+1],ny=1/Math.sqrt(1+((v[1]-p[1])/step)**2+((q[1]-p[1])/step)**2);let surf=surfaceAt(p[0]+step/2,p[2]+step/2,(p[1]+q[1]+r[1]+v[1])/4,ny,false);let f=.94+hash(xx*17+i,zz*17+j,9)*.11;m.quad(p,q,r,v,surf.tile,surf.col.map(c=>c*f));}paintRoadRibbons(m,xx,zz,step,pts);paintValleyWater(water??m,xx,zz);}return m.finish()}
 const residentLife=createResidentLife(HOME,pioneerResidents,heightAt,
  (x,z,y,r)=>collision(x,z,y,r));
 let residentPartner=null,residentFocus=null;
@@ -349,7 +412,98 @@ function refreshResidentTalk(){
 residentHint.onclick=()=>{if(!usesMouse())openResidentTalk()};
 $('residentClose').onclick=()=>closeResidentTalk();
 
-function updateWorld(force=false){let cx=Math.floor(P.x/CHUNK),cz=Math.floor(P.z/CHUNK);if(!force&&!worldDirty&&cx===lastCX&&cz===lastCZ&&cfg.quality===lastQuality)return;lastCX=cx;lastCZ=cz;lastQuality=cfg.quality;worldDirty=false;let radius=[3,4,5][cfg.quality],terrainRadius=[5,6,7][cfg.quality],g={};activeChunks=[];obstacles=[];for(let zz=cz-radius;zz<=cz+radius;zz++)for(let xx=cx-radius;xx<=cx+radius;xx++){if(xx<0||zz<0||xx*CHUNK>=W||zz*CHUNK>=H)continue;let ch=chunk(xx,zz),near=Math.max(Math.abs(xx-cx),Math.abs(zz-cz))<=2;activeChunks.push(ch);obstacles.push(...ch.boxes);for(let [k,a] of Object.entries(near?ch.g:ch.far))(g[k]??=[]).push(...a)}renderer.setStatic(g);renderer.setTerrain(buildTerrain(cx,cz,terrainRadius));for(let [k,ch] of chunkCache)if(Math.max(Math.abs(ch.cx-cx),Math.abs(ch.cz-cz))>radius+2)chunkCache.delete(k)}
+const grasslandFindHint=$('grasslandFindHint');
+function grasslandClearSight(from,to){
+ const delta=to.map((v,i)=>v-from[i]),d=Math.hypot(...delta);
+ if(d<.1)return true;
+ const dir=delta.map(v=>v/d);
+ for(const b of obstacles){
+  if(Math.abs(b.x-to[0])>d+b.w/2||Math.abs(b.z-to[2])>d+b.l/2)continue;
+  if(rayBox(from,dir,b)<d-.15)return false;
+ }
+ for(let t=.5;t<d;t+=.75)if(from[1]+dir[1]*t<heightAt(from[0]+dir[0]*t,from[2]+dir[2]*t)-.12)return false;
+ return true;
+}
+function grasslandFindTarget(){
+ if(state!=='play'||!workspaceActive||waitingForMouse()||residentPartner||mount>=0||deadTimer>0||recall>0||!P.ground||aim)return null;
+ const spot=nearbyGrasslandFind(grasslandFinds,P);
+ if(!spot)return null;
+ const y=heightAt(spot.x,spot.z);
+ return Math.abs(P.y-y)<2.5&&grasslandClearSight(eye(),[spot.x,y+.55,spot.z])?spot:null;
+}
+function refreshGrasslandFind(){
+ const spot=grasslandFindTarget();
+ grasslandFindHint.hidden=!spot||grasslandFindWasMade(S.grasslandFinds,spot.id);
+ if(grasslandFindHint.hidden)return;
+ const touch=!usesMouse(), label=(touch?'':'F　')+spot.action+'：'+spot.object;
+ if(grasslandFindHint.textContent!==label)grasslandFindHint.textContent=label;
+ grasslandFindHint.dataset.touch=touch;
+}
+function openGrasslandFind(){
+ const spot=grasslandFindTarget();
+ if(!spot)return false;
+ const result=markGrasslandFind(S.grasslandFinds,spot);
+ if(!result)return false;
+ if(result.reward)addMat(result.reward.id,result.reward.count);
+ S.grasslandFinds=result.records;
+ save();
+ notice(result.reward
+  ? '遺跡の木箱から '+matName(result.reward.id)+' ×'+result.reward.count+' を回収'
+  : '見張り台の観察記録を地図に追加',true);
+ refreshGrasslandFind();
+ return true;
+}
+grasslandFindHint.onclick=()=>{if(!usesMouse())openGrasslandFind()};
+
+function drawGrasslandFindProps(g){
+ for(const spot of grasslandFinds){
+  if(dist(P,spot)>60)continue;
+  const {x,z}=spot,y=heightAt(x,z),done=grasslandFindWasMade(S.grasslandFinds,spot.id);
+  if(spot.id==='ruinCache'){
+   put(g,'wood',x,y+.22,z,.72,.44,.58,0x705437);
+   put(g,'metal',x,y+.30,z-.3,.12,.14,.055,0x94958a);
+   put(g,'wood',x,y+(done?.68:.46),z+(done?.23:0),.75,.075,.60,0x9b754c,0,done?-.78:0);
+  }else{
+   put(g,'wood',x,y+.43,z,.12,.86,.12,0x826747);
+   put(g,'slat',x,y+.88,z,.77,.34,.12,0xbd9b64,.40);
+  }
+ }
+}
+function drawGrasslandFindHints(c,cam,m,w,h,scale){
+ if(state!=='play'||deadTimer>0||aim||waitingForMouse())return;
+ for(const spot of grasslandFinds){
+  const d=dist(P,spot);
+  if(d>GRASSLAND_FIND_NOTICE_RANGE||d<1.25)continue;
+  const done=grasslandFindWasMade(S.grasslandFinds,spot.id);
+  if(!done&&!grasslandFindHint.hidden)continue;
+  const at=[spot.x,heightAt(spot.x,spot.z)+(spot.id==='ruinCache'?1.3:1.75),spot.z];
+  const pt=project(at,m,w,h,.88);
+  if(!pt||!grasslandClearSight(cam.eye,at))continue;
+  c.save();
+  c.textAlign='center';
+  c.font='bold '+13*scale+'px Meiryo,sans-serif';
+  c.fillStyle=done?'#d6dfca':'#ffe1a3';
+  c.strokeStyle='#192820';c.lineWidth=3*scale;c.lineJoin='round';
+  const label=(done?'✓ ':'◆ ')+spot.name+(done?' ・ '+spot.done:'');
+  c.strokeText(label,pt[0],pt[1]);c.fillText(label,pt[0],pt[1]);
+  c.restore();
+ }
+}
+function grasslandFindsMapNote(){
+ return '<aside class="notice grassland-map-find"><strong>草原の寄り道</strong>◇の場所では、近づくと調べられます。'+grasslandFinds.map(spot=>{
+  const done=grasslandFindWasMade(S.grasslandFinds,spot.id);
+  return '<p>'+spot.name+'：'+(done?spot.done:'未調査')+(done&&spot.observation?'　'+spot.observation:'')+'</p>';
+ }).join('')+'</aside>';
+}
+function paintGrasslandFindsOnMap(c,tx,tz){
+ for(const spot of grasslandFinds){
+  const x=tx(spot.x),y=tz(spot.z);
+  c.fillStyle='#182623';c.strokeStyle=grasslandFindWasMade(S.grasslandFinds,spot.id)?'#b9d9b0':'#ffe1a3';
+  c.lineWidth=1.8;c.beginPath();c.moveTo(x,y-6);c.lineTo(x+6,y);c.lineTo(x,y+6);c.lineTo(x-6,y);c.closePath();c.fill();c.stroke();
+ }
+}
+
+function updateWorld(force=false){let cx=Math.floor(P.x/CHUNK),cz=Math.floor(P.z/CHUNK);if(!force&&!worldDirty&&cx===lastCX&&cz===lastCZ&&cfg.quality===lastQuality)return;lastCX=cx;lastCZ=cz;lastQuality=cfg.quality;worldDirty=false;let radius=[3,4,5][cfg.quality],terrainRadius=[5,6,7][cfg.quality],g={};activeChunks=[];obstacles=[];for(let zz=cz-radius;zz<=cz+radius;zz++)for(let xx=cx-radius;xx<=cx+radius;xx++){if(xx<0||zz<0||xx*CHUNK>=W||zz*CHUNK>=H)continue;let ch=chunk(xx,zz),near=Math.max(Math.abs(xx-cx),Math.abs(zz-cz))<=2;activeChunks.push(ch);obstacles.push(...ch.boxes);for(let [k,a] of Object.entries(near?ch.g:ch.far))(g[k]??=[]).push(...a)}renderer.setStatic(g);const water=renderer.setValleyWater?new MeshData():undefined;renderer.setTerrain(buildTerrain(cx,cz,terrainRadius,water));if(water)renderer.setValleyWater(water.finish());for(let [k,ch] of chunkCache)if(Math.max(Math.abs(ch.cx-cx),Math.abs(ch.cz-cz))>radius+2)chunkCache.delete(k)}
 function collision(x,z,y,rad=.32){for(let b of obstacles){if(Math.abs(x-b.x)>=b.w/2+rad||Math.abs(z-b.z)>=b.l/2+rad)continue;let top=b.y+b.h;if(b.deck&&Math.abs(y-top)<=.56)continue;if(y<top-.15&&y+1.6>b.y)return true;}return false}
 function onDeck(x,z,y){return obstacles.some(b=>b.deck&&Math.abs(x-b.x)<=b.w/2+.1&&Math.abs(z-b.z)<=b.l/2+.1&&Math.abs(y-b.y-b.h)<.7)}
 function floorAt(x,z,previous=Infinity){let y=heightAt(x,z);for(let b of obstacles)if(Math.abs(x-b.x)<b.w/2+.1&&Math.abs(z-b.z)<b.l/2+.1&&b.y+b.h<=previous+(b.deck?.55:.22))y=Math.max(y,b.y+b.h);return y}
@@ -360,7 +514,7 @@ function modelParts(type){let insect=['ant','beetle','spider','scorpion','wasp']
 function makeEnemy(zr,boss=false,index=0,x=0,z=0){let rank=boss?S.clears[zr.i]:Math.floor(S.clears[zr.i]/3),lv=boss?zr.max===9999?1000+rank*65:zr.max+rank*Math.max(4,Math.ceil(zr.max*.08)):zr.min+Math.floor(rank*Math.max(2,zr.min*.04))+Math.round(rand(0,Math.max(1,(zr.max===9999?1100:zr.max)-zr.min)*.25));let size=boss?zr.bossSize:Math.min(75,(.92+Math.pow(zr.min,.55)*.16)*(index?1.5:1));if(zr.i===0&&!boss)size=index?1.45:1.15;let mh=Math.round((17+Math.pow(lv,1.58)*4.4)*(boss?7.5:1)*(index&&!boss?1.25:1));if(zr.i===0&&!boss)mh=28+lv*4+(index?10:0);let e={id:Math.random(),zone:zr.i,boss,index,rank,lv,name:zr.names[boss?2:index]+(rank?` +${rank}`:''),type:boss?zr.bossType:typeList[zr.i][index],size,max:mh,hp:mh,x,z,y:heightAt(x,z),yaw:Math.PI,phase:rand(0,TAU),stage:0,speed:0,attack:rand(.2,1.6),wind:0,attackKind:'',aggro:false,parts:{},spec:null,dead:false,started:0,homeX:x,homeZ:z,flash:0,flight:0};e.spec=modelParts(e.type);for(let p of e.spec)e.parts[p.id]={max:Math.round(mh*(p.id==='shell'?.36:.22)),hp:Math.round(mh*(p.id==='shell'?.36:.22)),broken:false};return e}
 function partCenter(e,p){let c=Math.cos(e.yaw),s=Math.sin(e.yaw),r=e.size;return[e.x+(p.x*c+p.z*s)*r,e.y+p.y*r+e.flight,e.z+(-p.x*s+p.z*c)*r]}
 function spawnNormal(zr,x,z,index){if(dist({x,z},HOME)<20||waterAt(x,z))return;let y=heightAt(x,z);if(Math.abs(heightAt(x+1.5,z)-y)>2.1||Math.abs(heightAt(x,z+1.5)-y)>2.1||collision(x,z,y,.6))return;enemies.push(makeEnemy(zr,false,index,x,z))}
-function ensureBosses(){let region=zoneAt(P.x,P.z).i;for(let [i,e] of activeBoss){if(i!==region&&!e.dead){e.inactive=true;e.aggro=false;e.wind=0;e.x=e.homeX;e.z=e.homeZ;enemies=enemies.filter(v=>v!==e)}}let zr=Z[region],d=Math.hypot(P.x-zr.x,P.z-bossZ(zr)),cur=activeBoss.get(region);if(d>Math.max(320,zr.bossSize*.7+220))return;if(cur&&!cur.dead){if(cur.inactive){cur.inactive=false;enemies.push(cur)}return}if(!cur||sim>cur.respawn){let e=makeEnemy(zr,true,0,zr.x,bossZ(zr));activeBoss.set(region,e);enemies.push(e)}}
+function ensureBosses(){let region=zoneAt(P.x,P.z).i;for(let [i,e] of activeBoss){if(i!==region&&!e.dead){e.inactive=true;e.aggro=false;e.wind=0;if(isGrasslandColossus(e)){e.attackKind='';e.recoveryUntil=0}e.x=e.homeX;e.z=e.homeZ;enemies=enemies.filter(v=>v!==e)}}let zr=Z[region],d=Math.hypot(P.x-zr.x,P.z-bossZ(zr)),cur=activeBoss.get(region);if(d>Math.max(320,zr.bossSize*.7+220))return;if(cur&&!cur.dead){if(cur.inactive){cur.inactive=false;enemies.push(cur)}return}if(!cur||sim>cur.respawn){let e=makeEnemy(zr,true,0,zr.x,bossZ(zr));activeBoss.set(region,e);enemies.push(e)}}
 function seedStart(){for(let i=0;i<7;i++){let x=HOME.x+Math.sin(i*2.4)*((i+1)*3+12),z=HOME.z-23-i*5;spawnNormal(Z[0],x,z,i%2)}ensureBosses()}
 function spawnUpdate(dt){spawnT-=dt;if(spawnT>0)return;spawnT=.85;ensureBosses();enemies=enemies.filter(e=>e.boss?!e.dead:!e.dead&&dist(e,P)<430);let zr=zoneAt(P.x,P.z),near=enemies.filter(e=>!e.boss&&!e.dead&&dist(e,P)<130).length,target=zr.i===0?16:20;if(near<target){for(let i=0;i<Math.min(4,target-near);i++){let a=rand(0,TAU),r=rand(24,72)+P.speed*.8,x=clamp(P.x+Math.cos(a)*r,4,W-4),z=clamp(P.z+Math.sin(a)*r,4,H-4);if(inTown(x,z,12))continue;spawnNormal(zoneAt(x,z),x,z,Math.random()<.45?1:0)}}}
 function limb(g,key,a,b,width,depth,color){let delta=b.map((v,i)=>v-a[i]),l=Math.hypot(...delta);if(l<.0001)return;let y=delta.map(v=>v/l),x=norm(cross(y,[0,0,1]));if(Math.hypot(...x)<.2)x=[1,0,0];let z=cross(x,y);g[key]??=[];g[key].push({key,m:[x[0]*width,x[1]*width,x[2]*width,0,y[0]*l,y[1]*l,y[2]*l,0,z[0]*depth,z[1]*depth,z[2]*depth,0,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,1],c:rgb(color)})}
@@ -377,20 +531,25 @@ const ok=k=>!e.parts[k]?.broken;
 const orb=(x,y,z,s,col)=>part('oval',x,y,z,s,s,s,col);
 const spike=(a,b,w,col)=>seg(a,b,w,col,'spike');
  const plate=(x,y,z,w,h,d,col)=>part('armor',x,y,z,w,h,d,col);
-let body=e.spec[0],head=e.spec[1];
+let body=e.spec[0],head=e.spec[1],grassland=isGrasslandColossus(e),openBack=grassland&&!ok('shell');
 let bodyCol = ok('shell')?baseCol:0x8f5138;
 let shellHi = ok('shell')?light:[0.88,0.54,0.34], shellLo = ok('shell')?dark:[0.45,0.21,0.14];
 
 // main torso and layered shell
-part('oval',body.x,body.y,body.z,body.sx*1.02,body.sy,body.sz*1.02,bodyCol);
-part('oval',body.x,body.y-.03,body.z-.02,body.sx*.92,body.sy*.78,body.sz*.92,shellLo);
+if(openBack){
+  part('oval',GRASSLAND_BODY.x,GRASSLAND_BODY.y,GRASSLAND_BODY.z,...GRASSLAND_BODY_RADII.map(v=>v*2),shellLo);
+  part('oval',GRASSLAND_CORE.x,GRASSLAND_CORE.y,GRASSLAND_CORE.z,...GRASSLAND_CORE_RADII.map(v=>v*2),0xf2a048);
+}else{
+  part('oval',body.x,body.y,body.z,body.sx*1.02,body.sy,body.sz*1.02,bodyCol);
+  part('oval',body.x,body.y-.03,body.z-.02,body.sx*.92,body.sy*.78,body.sz*.92,shellLo);
+}
 let shellBands=insect?5:6;
-for(let j=0;j<shellBands;j++){
+for(let j=0;j<(openBack?0:shellBands);j++){
   let q=j/(shellBands-1), zz=(q-.5)*body.sz*1.2, scale=1-Math.abs(q-.5)*.13;
   plate(0,body.y+body.sy*.34,body.z+zz,body.sx*.95*scale,body.sy*.30,body.sz*.15,shellHi);
   if((t==='dragon'||t==='kaiju')&&j>0&&j<shellBands-1)spike([0,body.y+body.sy*.48,body.z+zz-.02],[0,body.y+body.sy*.8+(j%2)*.05,body.z+zz-.03],.07,shellHi);
 }
-if(!ok('shell')){
+if(!ok('shell')&&!openBack){
   plate(0,body.y+.14,body.z-.1,.28,.12,.28,0xf2b061);
   orb(0,body.y+.03,body.z+.08,.18,0xcf7a40);
   orb(0,body.y-.02,body.z-.18,.16,0xa95a37);
@@ -407,7 +566,7 @@ for(let s of [-1,1]){
     if(!insect)spike([s*.09,head.y+.07,head.z+.04],[s*.14,head.y+.31,head.z-.02],.07,shellHi);
   }
 }
-if(t==='beetle'||t==='kaiju')spike([0,head.y+.04,head.z+.18],[0,head.y+.34*bossScale,head.z+.68],.09,shellHi);
+if((t==='beetle'||t==='kaiju')&&(!grassland||ok('head')))spike([0,head.y+.04,head.z+.18],[0,head.y+.34*bossScale,head.z+.68],.09,shellHi);
 if(t==='dragon'){
   for(let s of [-1,1]){ spike([s*.09,head.y+.08,head.z+.03],[s*.22,head.y+.38,head.z-.1],.09,shellHi); spike([s*.14,head.y+.05,head.z+.1],[s*.36,head.y+.12,head.z+.2],.06,pale); }
   spike([0,head.y+.12,head.z+.1],[0,head.y+.45,head.z+.18],.08,pale);
@@ -514,13 +673,13 @@ if(!dead){ let y=heightAt(e.x,e.z); put(g,'shadow',e.x,y+.075,e.z,r*1.15,1,r*1.1
 function rayEll(o,d,c,r){let q=o.map((v,i)=>(v-c[i])/r[i]),v=d.map((a,i)=>a/r[i]),A=v.reduce((n,x)=>n+x*x,0),B=q.reduce((n,x,i)=>n+x*v[i],0),C=q.reduce((n,x)=>n+x*x,0)-1,disc=B*B-A*C;if(disc<0)return Infinity;let a=(-B-Math.sqrt(disc))/A,b=(-B+Math.sqrt(disc))/A;return a>.04?a:b>.04?b:Infinity}
 function rayBox(o,d,b){let min=[b.x-b.w/2,b.y,b.z-b.l/2],max=[b.x+b.w/2,b.y+b.h,b.z+b.l/2],lo=.03,hi=Infinity;for(let i=0;i<3;i++){if(Math.abs(d[i])<1e-8){if(o[i]<min[i]||o[i]>max[i])return Infinity;continue}let a=(min[i]-o[i])/d[i],c=(max[i]-o[i])/d[i];lo=Math.max(lo,Math.min(a,c));hi=Math.min(hi,Math.max(a,c));if(lo>hi)return Infinity}return lo}
 function rayHit(o,d,range,checkWorld=true){let best={t:range,e:null,p:null};if(checkWorld){for(let b of obstacles){if(Math.hypot(b.x-o[0],b.z-o[2])>range+50)continue;let t=rayBox(o,d,b);if(t<best.t)best={t,e:null,p:null}}if(d[1]<.65){for(let t=2;t<best.t;t+=Math.max(2,Math.min(12,t*.023))){let x=o[0]+d[0]*t,z=o[2]+d[2]*t;if(o[1]+d[1]*t<heightAt(clamp(x,0,W-.01),clamp(z,0,H-.01))){best={t,e:null,p:null};break}}}}
-for(let e of enemies){if(e.dead||dist(P,e)>range+e.size)continue;for(let p of e.spec){if(e.parts[p.id].broken&&p.id!=='shell'&&p.id!=='head')continue;let c=partCenter(e,p),rr=[p.sx,p.sy,p.sz].map(v=>Math.max(.09,v*e.size*.53));let t=rayEll(o,d,c,rr);if(t<best.t)best={t,e,p:p.id}}if(e.parts.shell.broken){let c=partCenter(e,{x:0,y:e.spec[0].y+.10,z:-.1});let t=rayEll(o,d,c,[e.size*.14,e.size*.105,e.size*.18]);if(t<best.t)best={t,e,p:'core'}}}best.at=o.map((v,i)=>v+d[i]*best.t);return best}
+for(let e of enemies){if(e.dead||dist(P,e)>range+e.size)continue;let grassland=isGrasslandColossus(e);for(let p of e.spec){if(e.parts[p.id].broken&&(grassland?p.id!=='head':p.id!=='shell'&&p.id!=='head'))continue;let c=partCenter(e,p),rr=[p.sx,p.sy,p.sz].map(v=>Math.max(.09,v*e.size*.53));let t=rayEll(o,d,c,rr);if(t<best.t)best={t,e,p:p.id}}if(e.parts.shell.broken){if(grassland){let t=rayEll(o,d,partCenter(e,GRASSLAND_BODY),GRASSLAND_BODY_RADII.map(v=>v*e.size));if(t<best.t)best={t,e,p:'shell'}}let c=partCenter(e,grassland?GRASSLAND_CORE:{x:0,y:e.spec[0].y+.10,z:-.1});let t=rayEll(o,d,c,(grassland?GRASSLAND_CORE_RADII:[.14,.105,.18]).map(v=>v*e.size));if(t<best.t)best={t,e,p:'core'}}}best.at=o.map((v,i)=>v+d[i]*best.t);return best}
 function loot(e){let zr=Z[e.zone],extra=(Math.random()<luckChance()?1:0)+effect('loot'),n=(e.boss?6:1)+extra;addMat('z'+e.zone,n);addMat('shell',(e.boss?6:1)+extra);addMat('fang',e.boss?4:Math.random()<.75?1:0);addMat('bone',e.boss?7:e.zone>0||Math.random()<.45?1:0);if(['dragon','wasp'].includes(e.type))addMat('wing',e.boss?9:2);if(e.boss){addMat('core',1+Math.floor(e.rank/3));addMat('heart',2+e.zone);addMat('plate',Math.max(1,e.zone));}S.species[e.zone+'-'+(e.boss?'boss':e.index)]=(S.species[e.zone+'-'+(e.boss?'boss':e.index)]||0)+1;S.kills[e.zone]++;if(!e.boss)S.quests[e.zone]++;else {S.clears[e.zone]++;let time=Math.max(.1,sim-(e.started||sim));if(!S.best[e.zone]||time<S.best[e.zone])S.best[e.zone]=time;notice(`巨獣討伐！ ${e.name}　巨獣核 +${1+Math.floor(e.rank/3)}`,true);sound.bossKill()}let xp=Math.round((16+e.lv*7.5)*(e.boss?12:1));notice(`${e.name} 討伐　+${xp} XP / ${zr.mat} ×${n}`);gainXP(xp);save()}
 function burst(at,col,n=8,s=1){for(let i=0;i<n&&particles.length<240;i++)particles.push({x:at[0],y:at[1],z:at[2],vx:rand(-3,3)*s,vy:rand(0,5)*s,vz:rand(-3,3)*s,life:rand(.25,.7),s:rand(.025,.08)*Math.min(5,s),col})}
-function hurtEnemy(e,p,dmg,at){if(e.dead)return;if(!e.started)e.started=sim||.001;e.aggro=true;e.flash=.10;e.hitTime=sim;if(p==='head')dmg*=1.45;if(p==='core')dmg*=2.5;let part=e.parts[p];if(e.boss&&part&&!part.broken){let partDmg=dmg*(1+effect('breaker'));part.hp=Math.max(0,part.hp-partDmg);if(part.hp<=0){part.broken=true;let mat=p==='shell'?'plate':p==='head'?'horn':p.startsWith('wing')?'wing':p==='tail'?'tail':'limb';addMat(mat,1+Math.floor(e.zone/2));S.parts[mat]=(S.parts[mat]||0)+1;notice(`${e.name}：${partLabels[p]} 破壊！`,true);burst(at,0xbba386,20,Math.min(6,1+e.size*.025));sound.breakPart();if(p==='shell')notice('甲殻の下の弱点が露出した')}}e.hp=Math.max(0,e.hp-dmg);lastTarget=e;targetPart=p;hitFlash=.15;floaters.push({at:at.slice(),n:Math.round(dmg),life:1.0,crit:dmg>weaponDamage()*1.4});burst(at,p==='core'?0xf6c56d:0xc0b18b,4,1);sound.hit();if(e.hp<=0){e.dead=true;e.respawn=sim+25;deadBodies.push({...e,life:7});if(deadBodies.length>10)deadBodies.shift();loot(e);lastTarget=null;hitFlash=.35}else if(e.boss){let st=e.hp/e.max<.25?3:e.hp/e.max<.5?2:e.hp/e.max<.75?1:0;if(st>e.stage){e.stage=st;e.wind=0;e.attack=.6;notice(`${e.name}：${['通常','怒り','暴走','最終'][st]}形態へ！`,true);sound.roar()}}}
+function hurtEnemy(e,p,dmg,at){if(e.dead)return;if(!e.started)e.started=sim||.001;e.aggro=true;e.flash=.10;e.hitTime=sim;if(p==='head')dmg*=1.45;if(p==='core')dmg*=2.5;let bodyDmg=isGrasslandColossus(e)?grasslandHitDamage(e,sim,p,dmg):dmg;let part=e.parts[p];if(e.boss&&part&&!part.broken){let partDmg=dmg*(1+effect('breaker'));part.hp=Math.max(0,part.hp-partDmg);if(part.hp<=0){part.broken=true;let mat=p==='shell'?'plate':p==='head'?'horn':p.startsWith('wing')?'wing':p==='tail'?'tail':'limb';addMat(mat,1+Math.floor(e.zone/2));S.parts[mat]=(S.parts[mat]||0)+1;notice(`${e.name}：${partLabels[p]} 破壊！`,true);burst(at,0xbba386,20,Math.min(6,1+e.size*.025));sound.breakPart();if(isGrasslandColossus(e)){let change=breakGrasslandPart(e,sim,p);if(change)notice(change)}else if(p==='shell')notice('甲殻の下の弱点が露出した')}}e.hp=Math.max(0,e.hp-bodyDmg);lastTarget=e;targetPart=p;hitFlash=.15;floaters.push({at:at.slice(),n:Math.round(bodyDmg),life:1.0,crit:bodyDmg>weaponDamage()*1.4});burst(at,p==='core'?0xf6c56d:0xc0b18b,4,1);sound.hit();if(e.hp<=0){e.dead=true;e.respawn=sim+25;deadBodies.push({...e,life:7});if(deadBodies.length>10)deadBodies.shift();loot(e);lastTarget=null;hitFlash=.35}else if(e.boss){let st=e.hp/e.max<.25?3:e.hp/e.max<.5?2:e.hp/e.max<.75?1:0;if(st>e.stage){e.stage=st;e.wind=0;e.attack=.6;notice(`${e.name}：${['通常','怒り','暴走','最終'][st]}形態へ！`,true);sound.roar()}}}
 function hurtPlayer(n){if(deadTimer>0||nearBase())return;cancelMount('damage');if(mount>=0){vehicleHP=Math.max(0,vehicleHP-n*.7);S.vehicleHPs[mount]=vehicleHP;if(vehicleHP<=0){S.vehicleBroken=mount;notice('乗り物損傷！ 拠点で修理できます',true);mount=-1;P.vx=P.vz=0;vehicleHP=0;n*=.35}else{lastHit=sim;damageFlash=.5;return}}let val=Math.max(1,n*(100/(100+armorDef()))*(1-effect('guard')));if(P.hp<=val&&skill('second')&&secondCD<=0){P.hp=1;secondCD=effect('second');notice('不屈 発動！',true)}else P.hp=Math.max(0,P.hp-val);lastHit=sim;damageFlash=.75;recall=0;sound.hurt();if(P.hp<=0){deadTimer=2.5;S.deaths++;notice('力尽きた — 拠点へ帰還',true);save()}}
-function enemyAttack(e){e.impactTime=sim;e.impactKind=e.attackKind;let t=e.attackKind,range=e.attackR||2,d=Math.hypot(P.x-e.attackX,P.z-e.attackZ),height=P.y-heightAt(P.x,P.z),dmg=Math.max(5,(6+e.lv*.43)*(e.boss?1.8:1)*(1+e.stage*.3));if(e.parts.head?.broken)dmg*=.68;if(t==='射撃' || t==='毒弾'){let from=[e.x,e.y+e.size*.50+e.flight,e.z],to=[P.x,P.y+1,P.z],v=norm(to.map((p,i)=>p-from[i])),speed=e.boss?Math.max(18,e.size*.12):9;projectiles.push({x:from[0],y:from[1],z:from[2],vx:v[0]*speed,vy:v[1]*speed,vz:v[2]*speed,r:e.boss?clamp(e.size*.035,.3,10):.24,life:Math.min(9,dist(P,e)/speed+3),damage:dmg,col:e.zone>=6?0xd89d6a:0xadca7d});sound.roar()}else if(d<range&&height<Math.max(3,range*.12))hurtPlayer(dmg);if(t!=='射撃'&&t!=='毒弾'){burst([e.attackX,heightAt(e.attackX,e.attackZ)+.2,e.attackZ],0xc8aa7a,Math.min(22,Math.floor(5+range)),Math.min(5,1+range*.07));sound.impact(e.boss)}e.attack=Math.max(.5,(e.boss?3.7:1.7)/(1+e.stage*.25));e.wind=0;e.attackKind=''}
-function updateEnemies(dt){let safe=nearBase();for(let e of enemies){if(e.dead)continue;let d=dist(e,P);if(d>Math.max(300,e.size*.7+160)){e.aggro=false;continue}e.flash=Math.max(0,e.flash-dt);let eRange=e.boss?Math.max(12,e.size*.55+28):Math.max(14,e.size*4+8);if(!safe&&d<eRange)e.aggro=true;if(safe&&d<40)e.aggro=false;let canFly=['dragon','wasp'].includes(e.type)&&!e.parts.wingL?.broken&&!e.parts.wingR?.broken;e.phase+=dt*(e.aggro?4:1.2);e.flight=lerp(e.flight,canFly?(e.boss?e.size*.035:Math.min(3,e.size*.25))*(1+.35*Math.sin(e.phase)):0,Math.min(1,dt*3));if(e.wind>0){e.wind-=dt;if(e.wind<=0)enemyAttack(e);continue}let dest=e.aggro&&!safe?P:{x:e.homeX+Math.sin(sim*.14+e.id*6)*Math.min(10,e.size*2),z:e.homeZ+Math.cos(sim*.17+e.id*9)*Math.min(10,e.size*2)};let dx=dest.x-e.x,dz=dest.z-e.z,dd=Math.hypot(dx,dz),yaw=Math.atan2(dx,dz);e.yaw+=Math.atan2(Math.sin(yaw-e.yaw),Math.cos(yaw-e.yaw))*Math.min(1,dt*(e.boss?1.2:5));let leg=(e.parts.left?.broken?.5:1)*(e.parts.right?.broken?.5:1),speed=(e.boss?Math.min(17,2.5+e.size*.025):Math.min(13,1.35+e.zone*.9+e.index*.35))*leg*(1+e.stage*.18);let attackDist=e.boss?Math.max(7,e.size*.43+8):Math.max(1.4,e.size*.55+1.0);let ranged=e.boss||['wasp','scorpion','dragon'].includes(e.type);e.attack-=dt;if(e.aggro&&!safe&&e.attack<=0&&(d<attackDist||ranged&&d<eRange*.9)){let kinds=e.boss?['踏みつけ','毒弾',...(!e.parts.tail?.broken&&e.parts.tail?['尾のなぎ払い']:[]),...(e.stage>=2?['衝撃波']:[])]:ranged&&d>attackDist?['毒弾']:['突進'];e.attackKind=kinds[Math.floor(Math.random()*kinds.length)];e.attackR=e.boss?Math.min(55,Math.max(4,e.size*.055+3)*(e.attackKind==='衝撃波'?1.5:1)):Math.max(1.3,e.size*.65+1);e.attackX=P.x;e.attackZ=P.z;e.wind=e.windTotal=e.boss?1.5/(1+e.stage*.13):.64;e.speed=0;if(e.boss)sound.roar();continue}let targetDist=e.aggro?attackDist*.77:1;if(dd>targetDist){let nx=clamp(e.x+dx/dd*speed*dt,2,W-2),nz=clamp(e.z+dz/dd*speed*dt,2,H-2);if(!inTown(nx,nz,6)&&(!collision(nx,nz,e.y,.25)||e.boss)){e.x=nx;e.z=nz;e.speed=speed}else{let a=yaw+Math.PI*.5;e.x=clamp(e.x+Math.sin(a)*speed*dt,2,W-2);e.z=clamp(e.z+Math.cos(a)*speed*dt,2,H-2)}}else e.speed=0;e.y=lerp(e.y,heightAt(e.x,e.z),Math.min(1,dt*4));if(e.boss&&Math.hypot(e.x-e.homeX,e.z-e.homeZ)>Math.max(150,e.size*.22)&&!e.aggro){e.x=lerp(e.x,e.homeX,dt*.2);e.z=lerp(e.z,e.homeZ,dt*.2)}}
+function enemyAttack(e){e.impactTime=sim;e.impactKind=e.attackKind;let t=e.attackKind,grassland=isGrasslandColossus(e)&&grasslandMove(t),range=e.attackR||2,d=Math.hypot(P.x-e.attackX,P.z-e.attackZ),height=P.y-heightAt(P.x,P.z),dmg=Math.max(5,(6+e.lv*.43)*(e.boss?1.8:1)*(1+e.stage*.3));if(e.parts.head?.broken)dmg*=.68;if(t==='射撃' || t==='毒弾'){let from=[e.x,e.y+e.size*.50+e.flight,e.z],to=grassland?[e.attackX,e.attackY,e.attackZ]:[P.x,P.y+1,P.z],v=norm(to.map((p,i)=>p-from[i])),speed=e.boss?Math.max(18,e.size*.12):9;projectiles.push({x:from[0],y:from[1],z:from[2],vx:v[0]*speed,vy:v[1]*speed,vz:v[2]*speed,r:e.boss?clamp(e.size*.035,.3,10):.24,life:Math.min(9,dist(P,e)/speed+3),damage:dmg,col:e.zone>=6?0xd89d6a:0xadca7d});sound.roar()}else if(d<range&&height<(grassland?e.attackHeight:Math.max(3,range*.12)))hurtPlayer(dmg);if(t!=='射撃'&&t!=='毒弾'){burst([e.attackX,heightAt(e.attackX,e.attackZ)+.2,e.attackZ],0xc8aa7a,Math.min(22,Math.floor(5+range)),Math.min(5,1+range*.07));sound.impact(e.boss)}e.attack=Math.max(.5,(e.boss?3.7:1.7)/(1+e.stage*.25));e.wind=0;e.attackKind='';if(grassland)startGrasslandRecovery(e,sim,grasslandAttackProfile(e,grassland).recovery,'攻撃後')}
+function updateEnemies(dt){let safe=nearBase();for(let e of enemies){if(e.dead)continue;let d=dist(e,P);if(d>Math.max(300,e.size*.7+160)){e.aggro=false;continue}e.flash=Math.max(0,e.flash-dt);let eRange=e.boss?Math.max(12,e.size*.55+28):Math.max(14,e.size*4+8);if(!safe&&d<eRange)e.aggro=true;if(safe&&d<40)e.aggro=false;let canFly=['dragon','wasp'].includes(e.type)&&!e.parts.wingL?.broken&&!e.parts.wingR?.broken;e.phase+=dt*(e.aggro?4:1.2);e.flight=lerp(e.flight,canFly?(e.boss?e.size*.035:Math.min(3,e.size*.25))*(1+.35*Math.sin(e.phase)):0,Math.min(1,dt*3));if(e.wind>0){e.wind-=dt;if(e.wind<=0)enemyAttack(e);continue}let grassland=isGrasslandColossus(e);if(grassland&&isGrasslandRecovering(e,sim)){e.speed=0;e.attack=Math.max(.48,e.attack-dt);continue}let dest=e.aggro&&!safe?P:{x:e.homeX+Math.sin(sim*.14+e.id*6)*Math.min(10,e.size*2),z:e.homeZ+Math.cos(sim*.17+e.id*9)*Math.min(10,e.size*2)};let dx=dest.x-e.x,dz=dest.z-e.z,dd=Math.hypot(dx,dz),yaw=Math.atan2(dx,dz);e.yaw+=Math.atan2(Math.sin(yaw-e.yaw),Math.cos(yaw-e.yaw))*Math.min(1,dt*(e.boss?1.2:5));let leg=(e.parts.left?.broken?.5:1)*(e.parts.right?.broken?.5:1),speed=(e.boss?Math.min(17,2.5+e.size*.025):Math.min(13,1.35+e.zone*.9+e.index*.35))*leg*(1+e.stage*.18);let attackDist=e.boss?Math.max(7,e.size*.43+8):Math.max(1.4,e.size*.55+1.0);let ranged=e.boss||['wasp','scorpion','dragon'].includes(e.type);e.attack-=dt;if(e.aggro&&!safe&&e.attack<=0&&(d<attackDist||ranged&&d<eRange*.9)){if(grassland){Object.assign(e,lockGrasslandAttack(e,P,pickGrasslandMove(e,d,e.lastGrasslandMove)));sound.roar();continue}let kinds=e.boss?['踏みつけ','毒弾',...(!e.parts.tail?.broken&&e.parts.tail?['尾のなぎ払い']:[]),...(e.stage>=2?['衝撃波']:[])]:ranged&&d>attackDist?['毒弾']:['突進'];e.attackKind=kinds[Math.floor(Math.random()*kinds.length)];e.attackR=e.boss?Math.min(55,Math.max(4,e.size*.055+3)*(e.attackKind==='衝撃波'?1.5:1)):Math.max(1.3,e.size*.65+1);e.attackX=P.x;e.attackZ=P.z;e.wind=e.windTotal=e.boss?1.5/(1+e.stage*.13):.64;e.speed=0;if(e.boss)sound.roar();continue}let targetDist=e.aggro?(grassland?GRASSLAND_CHASE_DISTANCE:attackDist*.77):1;if(dd>targetDist){let nx=clamp(e.x+dx/dd*speed*dt,2,W-2),nz=clamp(e.z+dz/dd*speed*dt,2,H-2);if(!inTown(nx,nz,6)&&(!collision(nx,nz,e.y,.25)||e.boss)){e.x=nx;e.z=nz;e.speed=speed}else{let a=yaw+Math.PI*.5;e.x=clamp(e.x+Math.sin(a)*speed*dt,2,W-2);e.z=clamp(e.z+Math.cos(a)*speed*dt,2,H-2)}}else e.speed=0;e.y=lerp(e.y,heightAt(e.x,e.z),Math.min(1,dt*4));if(e.boss&&Math.hypot(e.x-e.homeX,e.z-e.homeZ)>Math.max(150,e.size*.22)&&!e.aggro){e.x=lerp(e.x,e.homeX,dt*.2);e.z=lerp(e.z,e.homeZ,dt*.2)}}
 for(let p of projectiles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt;if(Math.hypot(p.x-P.x,p.y-P.y-1,p.z-P.z)<p.r+.55){hurtPlayer(p.damage);p.life=0;burst([p.x,p.y,p.z],p.col,8,2)}if(p.y<heightAt(clamp(p.x,0,W-.01),clamp(p.z,0,H-.01)))p.life=0}projectiles=projectiles.filter(p=>p.life>0)}
 
 class Sound{constructor(){this.ctx=null;this.step=0;this.beat=0;this.next=0;this.lastBot=0}start(){try{if(!this.ctx){let AC=window.AudioContext||window.webkitAudioContext;this.ctx=new AC();let c=this.ctx;this.master=c.createGain();this.master.gain.value=cfg.volume*.55;let comp=c.createDynamicsCompressor();comp.threshold.value=-19;comp.ratio.value=6;comp.attack.value=.005;comp.release.value=.12;this.master.connect(comp);comp.connect(c.destination);this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);let x=this.noise.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=Math.random()*2-1;this.wind=c.createBufferSource();this.wind.buffer=this.noise;this.wind.loop=true;this.windF=c.createBiquadFilter();this.windF.type='lowpass';this.windF.frequency.value=380;this.windGain=c.createGain();this.windGain.gain.value=0;this.wind.connect(this.windF).connect(this.windGain).connect(this.master);this.wind.start()}this.ctx.resume();this.next=this.ctx.currentTime+.12}catch(e){console.warn(e)}}volume(){if(this.ctx)this.master.gain.setTargetAtTime(cfg.volume*.55,this.ctx.currentTime,.05)}bus(p=0){let c=this.ctx;if(!c)return null;let n=c.createStereoPanner();n.pan.value=clamp(p,-1,1);n.connect(this.master);return n}tone(f,ff,d,v,type='sine',delay=0,pan=0){if(!this.ctx||state!=='play')return;let c=this.ctx,t=c.currentTime+delay,o=c.createOscillator(),g=c.createGain(),p=this.bus(pan);o.type=type;o.frequency.setValueAtTime(Math.max(10,f),t);o.frequency.exponentialRampToValueAtTime(Math.max(10,ff),t+d);g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(Math.max(.001,v),t+.006);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(p);o.start(t);o.stop(t+d+.01);o.onended=()=>{o.disconnect();g.disconnect();p.disconnect()}}noiseHit(f,d,v,pan=0,delay=0,type='bandpass'){if(!this.ctx||state!=='play')return;let c=this.ctx,t=c.currentTime+delay,o=c.createBufferSource(),g=c.createGain(),p=this.bus(pan),b=c.createBiquadFilter();o.buffer=this.noise;b.type=type;b.frequency.value=f;b.Q.value=.7;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(b).connect(g).connect(p);o.start(t,Math.random()*.5,d+.01);o.onended=()=>{o.disconnect();g.disconnect();b.disconnect();p.disconnect()}}shot(id,pan,v){if(!this.ctx)return;let t=this.ctx.currentTime;if(v<.3&&t-this.lastBot<.045)return;if(v<.3)this.lastBot=t;let k=1+Math.min(1.7,id*.16);this.noiseHit(id>=6?900:id===4?1450:2350,.12*k,.29*v,pan);this.noiseHit(220,.19*k,.23*v,pan,0,'lowpass');this.tone(id>=6?460:135,42,.13*k,.19*v,'triangle',0,pan);this.tone(id>=6?2400:700,id>=6?280:170,.045*k,.09*v,'sine',0,pan);this.noiseHit(3600,.1,.055*v,pan,.065)}beep(f,d,v){this.tone(f,f*.9,d,v)}reload(){this.noiseHit(2200,.055,.11,0);this.noiseHit(1300,.08,.13,0,.16);this.tone(520,180,.07,.035,'triangle',.32)}jump(){this.tone(140,410,.28,.12,'sine');this.noiseHit(700,.15,.08,0)}land(){this.noiseHit(180,.14,.15,0,0,'lowpass');this.tone(75,35,.13,.14,'sine')}pause(){if(this.ctx){this.windGain.gain.setTargetAtTime(0,this.ctx.currentTime,.04);this.ctx.suspend()}}update(dt,speed,onGround){if(!this.ctx)return;let c=this.ctx,r=clamp(speed/(120/3.6),0,1);this.windGain.gain.setTargetAtTime(.22*r,c.currentTime,.08);this.windF.frequency.setTargetAtTime(300+2700*r,c.currentTime,.09);this.step-=dt;if(onGround&&speed>.7&&this.step<=0){this.step=Math.max(.10,.46-speed*.009);this.noiseHit(260+speed*2,.075,.045+.05*r,Math.sin(P.phase)*.18);this.tone(75,45,.07,.035,'sine')}if(c.currentTime>=this.next){this.next=c.currentTime+.235;let i=this.beat++%16,root=[55,55,65.406,49][Math.floor(this.beat/16)%4];if(i%4===0){this.tone(92,35,.18,.055+.045*r,'sine');this.tone(root,root*.99,.28,.046,'triangle')}if(i%4===2){this.noiseHit(1150,.12,.035+.035*r,0);this.tone(170,70,.08,.03,'triangle')}this.noiseHit(6200,.045,.013+r*.025,0);if(i%2===0){let f=root*4*[1,1.5,1.2,1.8][(i/2)%4];this.tone(f,f,.20,.016+r*.022,'sine')}if(i%4===0&&r>.35)this.tone(root*2,root*1.98,.18,.038*r,'sawtooth')}}}
@@ -707,11 +866,57 @@ function weaponBevel(tile,bevel=.09){let m=new MeshData();let ring=(z,s)=>[[-.5+
 function weaponTube(tile,n=24,hollow=false){let m=new MeshData();let pt=(a,r,z)=>[Math.cos(a)*r,Math.sin(a)*r,z];for(let i=0;i<n;i++){let a=i/n*TAU,b=(i+1)/n*TAU,p=pt(a,.5,-.5),q=pt(b,.5,-.5),r=pt(b,.5,.5),s=pt(a,.5,.5);m.quad(p,q,r,s,tile);let ri=hollow?.31:0,ia=pt(a,ri,.5),ib=pt(b,ri,.5),ja=pt(a,ri,-.5),jb=pt(b,ri,-.5);if(hollow){m.quad(s,r,ib,ia,tile,[.85,.85,.85]);m.quad(q,p,ja,jb,tile);m.quad(ia,ib,jb,ja,10,[.16,.16,.16]);}else{m.tri([0,0,.5],s,r,tile,[[.5,.5],[0,1],[1,1]]);m.tri([0,0,-.5],q,p,tile,[[.5,.5],[0,1],[1,1]])}}return m.finish()}
 function weaponTaper(tile){let m=new MeshData();let rings=[[-.5,.40,.35],[-.32,.48,.45],[.27,.50,.46],[.5,.27,.30]];for(let j=0;j<rings.length-1;j++)for(let i=0;i<12;i++){let p=(r,t)=>[Math.cos(t)*r[1],Math.sin(t)*r[2],r[0]],a=i*TAU/12,b=(i+1)*TAU/12;m.quad(p(rings[j],a),p(rings[j],b),p(rings[j+1],b),p(rings[j+1],a),tile)}for(let i=0;i<12;i++)for(let k of [0,rings.length-1]){let r=rings[k],a=i*TAU/12,b=(i+1)*TAU/12;m.tri([0,0,r[0]],[Math.cos(a)*r[1],Math.sin(a)*r[2],r[0]],[Math.cos(b)*r[1],Math.sin(b)*r[2],r[0]],tile,[[.5,.5],[0,1],[1,1]])}return m.finish()}
 Object.assign(GEO,{wSteel:weaponBevel(12),wPaint:weaponBevel(15),wPoly:weaponBevel(10),wRubber:weaponBevel(5,.15),wCloth:weaponTaper(6),wGlove:weaponTaper(3),wLens:weaponTube(14,32),wBore:weaponTube(12,32,true),wRing:weaponTube(12,24,true),wScrew:weaponTube(12,12),wGlow:weaponBevel(13),wGold:weaponTube(8,16),wBio:weaponTaper(15),wFlash:weaponTaper(13)});
-function viewWeapon(cam){if(scoped()||deadTimer>0)return{};let g={},f=norm(cam.target.map((v,i)=>v-cam.eye[i])),r=norm([-f[2],0,f[0]]),u=cross(r,f),id=S.weapon,w=activeWeapon();let progress=reloading>0?clamp(1-reloading/reloadTotal,0,1):0,lower=reloading>0?Math.sin(Math.PI*progress):0,aimT=gunAimBlend,move=clamp(P.speed/12.5,0,1),bob=P.ground?Math.sin(P.phase)*.014*move:0,sway=gunSwayX*.014+Math.cos(P.phase*.5)*.006*move,offset=lerp(.265,0,aimT)+sway,vert=lerp(-.27,-.178,aimT)+bob-lower*.11,pitch=recoil*.95+lower*.34,roll=lower*.27+gunSwayX*.023;let fireCycle=clamp(shootTimer/Math.max(.001,rate()),0,1),kick=recoil*(id===4||id===6?1:.70),rr=r,uu=u,ff=f;
+// First-person anchors are camera offsets, not physical dimensions. Each visual
+// gets its own fit while the game uses the original inventory and combat rules.
+const FOREARM_VIEW_MODELS={
+ 'm1911':{scale:.64,base:[.005,-.127,.712],wrist:[.052,-.293,.510],support:[-.067,-.268,.521],flash:[1.028,-.071]},
+ 'ak':{scale:.63,base:[.014,-.143,.765],wrist:[.061,-.248,.634],support:[-.114,-.197,.944],flash:[1.175,-.078]},
+ 'm4':{scale:.57,base:[.003,-.145,.817],wrist:[.057,-.269,.624],support:[-.116,-.187,.981],flash:[1.211,-.114]},
+ 'm24':{scale:.57,base:[.003,-.156,.784],wrist:[.054,-.226,.589],support:[-.115,-.181,.967],flash:[1.249,-.083]},
+ 'glock17':{scale:.58,base:[.002,-.151,.699],wrist:[.052,-.274,.548],support:[-.074,-.242,.665],flash:[.972,-.111]},
+ 'revolver':{scale:.55,base:[.002,-.178,.698],wrist:[.053,-.274,.512],support:[-.072,-.237,.596],flash:[.962,-.135]},
+ 'vector':{scale:.58,base:[.006,-.179,.767],wrist:[.067,-.272,.571],support:[-.107,-.254,.804],flash:[1.050,-.103]},
+ 'm870':{scale:.56,base:[.001,-.211,.802],wrist:[.071,-.309,.618],support:[-.119,-.260,.781],flash:[1.096,-.173]},
+ 'm1014':{scale:.55,base:[.016,-.181,.795],wrist:[.053,-.275,.727],support:[-.114,-.199,.894],flash:[1.042,-.145]},
+ 'l96':{scale:.6,base:[.005,-.161,.790],wrist:[.052,-.214,.533],support:[-.115,-.208,.916],flash:[1.208,-.112]},
+ 'p90':{scale:.61,base:[.012,-.109,.732],wrist:[.070,-.224,.785],support:[-.115,-.202,.951],flash:[1.097,-.147]},
+ 'mp5':{scale:.60,base:[.019,-.101,.727],wrist:[.053,-.251,.578],support:[-.103,-.179,.936],flash:[1.061,-.077]},
+ 'standard-3':{scale:.64,base:[.018,-.139,.767],wrist:[.066,-.294,.618],support:[-.149,-.201,.854],flash:[1.091,-.154]},
+ 'standard-4':{scale:.64,base:[.019,-.179,.756],wrist:[.054,-.207,.420],support:[-.095,-.235,.944],flash:[1.232,-.177]},
+ 'standard-1':{scale:.69,base:[.013,-.128,.757],wrist:[.076,-.275,.640],support:[-.130,-.198,.887],flash:[1.112,-.121]},
+ 'standard-2':{scale:.68,base:[.015,-.156,.789],wrist:[.057,-.221,.516],support:[-.097,-.238,.916],flash:[1.280,-.215]},
+ 'standard-5':{scale:.59,base:[.016,-.119,.816],wrist:[.052,-.271,.698],support:[-.145,-.230,.854],flash:[.983,-.073]},
+ 'standard-6':{scale:.65,base:[.014,-.081,.794],wrist:[.038,-.189,.660],support:[-.118,-.208,.933],flash:[1.153,-.035]},
+ 'rotor-crag':{scale:.61,base:[.014,-.084,.795],wrist:[.037,-.214,.672],support:[-.141,-.209,.861],flash:[1.022,-.072]},
+ 'rocket-ember':{scale:.66,base:[.015,-.124,.788],wrist:[.034,-.246,.669],support:[-.088,-.205,.835],flash:[.939,-.036]},
+ 'rocket-echo':{scale:.535,base:[.006,-.189,.778],wrist:[.028,-.312,.669],support:[-.077,-.365,.783],flash:[.872,-.091]},
+ 'standard-7':{scale:.62,base:[.008,-.126,.820],wrist:[.035,-.232,.737],support:[-.149,-.212,.914],flash:[1.031,-.088]},
+ 'standard-8':{scale:.82,base:[.021,-.120,.558],wrist:[.029,.104,.435],support:[-.054,-.164,.874],flash:[1.337,-.233]},
+ 'rotor-hail':{scale:.66,base:[.012,-.168,.771],wrist:[.026,-.241,.636],support:[-.139,-.191,.860],flash:[1.015,-.122]},
+ 'rail-thunder':{scale:.80,base:[.003,.007,.644],wrist:[.020,-.145,.493],support:[-.057,-.175,.866],flash:[1.111,.013]},
+ 'standard-9':{scale:.91,base:[.080,-.091,.651],wrist:[.046,-.209,.867],flash:[1.206,-.014]},
+ 'laser-mist':{scale:.80,base:[0,.016,.725],wrist:[.035,.044,.517],support:[-.060,-.142,.918],flash:[1.218,.014]},
+ 'rail-dusk':{scale:.83,base:[0,.020,.542],wrist:[.031,-.112,.451],support:[-.066,-.102,.852],flash:[1.337,.013]},
+ 'standard-0':{scale:.93,base:[0,.001,.445],wrist:[.021,-.112,.403],support:[-.068,-.132,.467],flash:[.769,.003]},
+ 'laser-dawn':{scale:.998,base:[0,.036,.534],wrist:[.023,-.127,.424],support:[-.099,-.106,.854],flash:[1.286,.076]},
+ 'bio-flare':{scale:1.18,base:[.082,-.083,.615],wrist:[.048,-.104,.823],flash:[.80,.104]},
+ 'bio-night':{scale:1.10,base:[.077,-.091,.641],wrist:[.043,-.112,.842],flash:[.982,.076]},
+};
+function viewWeapon(cam){if(scoped()||deadTimer>0){renderer.setWeaponModel?.(null);return{};}let g={},f=norm(cam.target.map((v,i)=>v-cam.eye[i])),r=norm([-f[2],0,f[0]]),u=cross(r,f),id=S.weapon,w=activeWeapon();let progress=reloading>0?clamp(1-reloading/reloadTotal,0,1):0,lower=reloading>0?Math.sin(Math.PI*progress):0,aimT=gunAimBlend,move=clamp(P.speed/12.5,0,1),bob=P.ground?Math.sin(P.phase)*.014*move:0,sway=gunSwayX*.014+Math.cos(P.phase*.5)*.006*move,offset=lerp(.265,0,aimT)+sway,vert=lerp(-.27,-.178,aimT)+bob-lower*.11,pitch=recoil*.95+lower*.34,roll=lower*.27+gunSwayX*.023;let fireCycle=clamp(shootTimer/Math.max(.001,rate()),0,1),kick=recoil*(id===4||id===6?1:.70),rr=r,uu=u,ff=f;
 const rot=(x,y,z,rx=0,ry=0,rz=0)=>{let a=Math.cos(rx),b=Math.sin(rx),c=Math.cos(ry),d=Math.sin(ry),e=Math.cos(rz),h=Math.sin(rz);let Y=y*a-z*b,Z=y*b+z*a,X=x*c+Z*d;Z=-x*d+Z*c;return [X*e-Y*h,X*h+Y*e,Z]};
 const wp=(p)=>{let q=rot(...p,pitch,0,roll);return cam.eye.map((v,i)=>v+rr[i]*(q[0]+offset)+uu[i]*(q[1]+vert)+ff[i]*(q[2]-kick))};
 function part(k,x,y,z,ww,h,d,col,rx=0,ry=0,rz=0){let pos=wp([x,y,z]),axes=[[ww,0,0],[0,h,0],[0,0,d]].map(a=>rot(...rot(...a,rx,ry,rz),pitch,0,roll)).map(q=>rr.map((v,i)=>v*q[0]+uu[i]*q[1]+ff[i]*q[2]));(g[k]??=[]).push({key:k,m:[...axes[0],0,...axes[1],0,...axes[2],0,...pos,1],c:rgb(col)})}
 const Pn=(...a)=>part('wPaint',...a),Mt=(...a)=>part('wSteel',...a),Pl=(...a)=>part('wPoly',...a),Rb=(...a)=>part('wRubber',...a),Tu=(...a)=>part('wBore',...a),Ri=(...a)=>part('wRing',...a),Sc=(...a)=>part('wScrew',...a),Gl=(...a)=>part('wGlow',...a);const dark=0x333b42,steel=0x8c969e,black=0x22272b,poly=0x343b38,paint=w.legacy?[0x65737b,0x58666c,0x777c60,0x6c5140,0x71808d,0x64717d,0x877a54,0x647a85,0x796d91,0x917057][id]:w.color;
+const forearm=Object.hasOwn(FOREARM_VIEW_MODELS,w.id)?FOREARM_VIEW_MODELS[w.id]:null;
+let dedicated=false;
+if(mount<0&&forearm&&renderer.setWeaponModel){
+ // The legacy camera-local forward makes a reflected basis. The GLB instead
+ // uses its glTF +Z forward with proper right-handed axes, including for roll.
+ const {scale,base}=forearm,pos=wp(base);
+ const axes=[[-scale,0,0],[0,scale,0],[0,0,scale]].map(a=>rot(...a,pitch,0,roll))
+ .map(q=>rr.map((v,i)=>v*q[0]+uu[i]*q[1]+ff[i]*q[2]));
+ dedicated=renderer.setWeaponModel(w.id,[...axes[0],0,...axes[1],0,...axes[2],0,...pos,1]);
+}else renderer.setWeaponModel?.(null);
 if(mount===BICYCLE){
  offset=0;vert=-.20;pitch=roll=kick=0;
  const teal=0x427e76,chrome=0x70868e;
@@ -742,7 +947,8 @@ function stock(z=.22,wid=.12){Pl(0,.020,z,wid,.12,.23,poly);Mt(0,.064,z+.03,wid*
 function irons(zRear,zFront,y=.135){Mt(0,y,zRear,.11,.026,.040,dark);for(let s of [-1,1])Pl(s*.037,y+.020,zRear,.022,.045,.045,black);Mt(0,y,zFront,.065,.025,.038,dark);Mt(0,y+.032,zFront,.012,.045,.013,steel);Gl(0,y+.05,zFront,.013,.008,.01,0xe6f7b7)}
 function barrel(z,len,diam=.06,col=steel){Mt(0,.04,z,diam*.96,diam*.96,len,col);Tu(0,.04,z,diam,diam,len,dark);Tu(0,.04,z+len*.47,diam*1.3,diam*1.3,.055,steel);Tu(0,.04,z+len*.53,diam*.82,diam*.82,.014,0x20282c)}
 let tip=1.1,tipY=.04,magPos=null,supportZ=.74;
-if(w.id==='revolver'){
+if(dedicated){[tip,tipY]=forearm.flash;}
+else if(w.id==='revolver'){
  Pn(0,.007,.48,.115,.115,.28,paint);Mt(0,.08,.56,.10,.039,.26,steel);
  part('wScrew',0,.04,.54,.139,.139,.122,steel);
  barrel(.72,.30,.052);irons(.43,.84,.11);grip(0,-.118,.402,.17,-.31);guard(.49);tip=.89;supportZ=.62;
@@ -769,10 +975,19 @@ else if(id===8){receiver(.58,.47,.22);stock(.20,.15);for(let s of [-1,1]){Mt(s*.
 else{for(let j=0;j<6;j++){let z=.45+j*.155,scale=1-.055*j;part('wBio',0,.04,z,.27*scale,.21*scale,.22,paint);for(let s of [-1,1]){part('wBio',s*.107*scale,.09,z,.11,.14,.22,0x69554b,0,s*.15);Gl(s*.155*scale,.045,z,.009,.032,.085,0xffbc70);part('wBio',s*.08,.18,z,.05,.09,.15,0xbda489,-.3,0,s*.18)}}part('wBio',0,-.14,.46,.10,.22,.16,0x6d4c3f,-.25);part('wBio',0,-.13,.74,.15,.21,.27,0x614b3d);Tu(0,.04,1.33,.19,.17,.15,0x6e5040);Ri(0,.04,1.42,.18,.15,.045,0xc9a47e);Gl(0,.04,1.445,.08,.07,.019,0xffa960);tip=1.47;supportZ=.87;}
 // Gloved hands and sleeves move with weapon; left hand tracks the magazine during reload.
 function arm(x,y,z,endx,endy,endz,side){let d=[endx-x,endy-y,endz-z],len=Math.hypot(...d),yaw=Math.atan2(d[0],d[2]),pitch=-Math.atan2(d[1],Math.hypot(d[0],d[2]));part('wCloth',(x+endx)/2,(y+endy)/2,(z+endz)/2,.142,.145,len,0x627064,pitch,yaw);part('wGlove',endx,endy,endz,.105,.102,.153,0x434b43,pitch*.35,yaw*.35,side*.18);for(let j=0;j<4;j++){part('wGlove',endx-side*.043,endy+.025-j*.022,endz+.04,.052,.021,.073,0x4b534b,0,-side*.42);Rb(endx-side*.044,endy+.025-j*.022,endz+.056,.038,.016,.027,0x343e37)}part('wGlove',endx+side*.043,endy+.047,endz+.01,.042,.044,.085,0x535c53,-.3,side*.42)}
-arm(.30,-.29,.10,.055,-.124,id===5?.44:.43,1);let grab=magPos&&reloading>0?Math.sin(Math.PI*clamp((progress-.06)/.9,0,1)):0;arm(-.38,-.31,.10,lerp(-.085,-.025,grab),lerp(-.075,magPos?magPos[1]-.045:-.13,grab),lerp(supportZ,magPos?magPos[2]:supportZ,grab),-1);
+if(dedicated){
+ arm(.232,-.233,.10,...forearm.wrist,1);
+ if(forearm.support)arm(-.38,-.31,.10,...forearm.support,-1);
+}else{arm(.30,-.29,.10,.055,-.124,id===5?.44:.43,1);let grab=magPos&&reloading>0?Math.sin(Math.PI*clamp((progress-.06)/.9,0,1)):0;arm(-.38,-.31,.10,lerp(-.085,-.025,grab),lerp(-.075,magPos?magPos[1]-.045:-.13,grab),lerp(supportZ,magPos?magPos[2]:supportZ,grab),-1);}
 if(muzzle>0){let a=clamp(muzzle/.085,0,1),scale=.75+a*.48;part('wFlash',0,tipY,tip+.075,.10*scale,.10*scale,.20*scale,id>=7?w.color:0xffdc87);part('wFlash',0,tipY,tip+.14,.035*scale,.035*scale,.35*scale,0xfff7cc);for(let j=0;j<4;j++){let t=j*TAU/4+sim*17;part('wFlash',Math.cos(t)*.055*scale,tipY+Math.sin(t)*.055*scale,tip+.065,.055*scale,.032*scale,.16*scale,0xffbc66,0,0,t)}}return g}
 
 function renderDynamic(cam){let g={};let visual=renderer.creatures;
+refreshGrasslandFind();
+drawGrasslandFindProps(g);
+if(P.x<830&&P.z<700&&P.z>350)for(const p of valleyMeadowMotion(P.x,P.z,sim,cfg.quality)){
+ const y=heightAt(p.x,p.z)+p.h;
+ for(const side of [-1,1])put(g,'oval',p.x+side*.052,y+.018,p.z,.104,.016,.16,p.color,p.yaw,0,side*p.flap);
+}
 const around=dist(P,HOME)<180;
 renderer.updateResidents?.(residentLife.agents,around);
 if(around&&renderer.updateResidents)for(const a of residentLife.agents){
@@ -788,11 +1003,87 @@ for(let e of enemies)if(!e.dead&&dist(P,e)<Math.max(630,e.size+350))drawCreature
 for(let e of deadBodies)drawCreature(e,true);
 visual?.end();for(let p of projectiles)put(g,'oval',p.x,p.y,p.z,p.r*2,p.r*2,p.r*2,p.col);for(let p of particles)put(g,'solid',p.x,p.y,p.z,p.s,p.s,p.s,p.col,sim*4);for(let tr of trails)limb(g,'solid',tr.a,tr.b,tr.width,tr.width,tr.col);renderer.setDynamic(g);renderer.weapon??={};renderer.update(viewWeapon(cam),renderer.weapon,renderer.gl.DYNAMIC_DRAW)}
 function project(p,m,w,h,margin=1.15){let [x,y,z]=p,X=m[0]*x+m[4]*y+m[8]*z+m[12],Y=m[1]*x+m[5]*y+m[9]*z+m[13],D=m[3]*x+m[7]*y+m[11]*z+m[15];if(D<=.01)return null;let a=X/D,b=Y/D;if(Math.abs(a)>margin||Math.abs(b)>margin)return null;return[(a*.5+.5)*w,(-b*.5+.5)*h,D]}
-function drawFX(cam){let cv=$('fx'),c=cv.getContext('2d'),w=cv.width,h=cv.height,s=w/innerWidth,x=w/2,y=h/2;c.clearRect(0,0,w,h);if(state==='title')return;let m=multiply(persp(cam.fov,w/h,.06,5200),look(cam.eye,cam.target));if(damageFlash>0){let gr=c.createRadialGradient(x,y,h*.26,x,y,Math.hypot(x,y));gr.addColorStop(0,'rgba(255,0,0,0)');gr.addColorStop(1,`rgba(199,50,28,${damageFlash*.65})`);c.fillStyle=gr;c.fillRect(0,0,w,h)}for(let e of enemies){if(e.dead)continue;let d=dist(P,e);if(e.wind>0&&e.attackKind!=='毒弾'&&e.attackKind!=='射撃'&&d<Math.max(200,e.size+50)){c.strokeStyle=`rgba(245,162,70,${.5+Math.sin(sim*12)*.25})`;c.lineWidth=2*s;c.beginPath();let prev=false;for(let i=0;i<=48;i++){let a=i/48*TAU,xx=e.attackX+Math.cos(a)*e.attackR,zz=e.attackZ+Math.sin(a)*e.attackR,pt=project([xx,heightAt(xx,zz)+.09,zz],m,w,h,3);if(!pt){prev=false;continue}if(prev)c.lineTo(pt[0],pt[1]);else c.moveTo(pt[0],pt[1]);prev=true}c.stroke()}if(d>Math.max(85,e.size+400)||d<1)continue;let p=project([e.x,e.y+(e.type==='kaiju'||e.type==='dragon'?.95:.65)*e.size+e.flight+.35,e.z],m,w,h);if(!p)continue;let [xx,yy]=p;c.font=`bold ${e.boss?14*s:11*s}px Meiryo`;c.textAlign='center';c.shadowColor='#101c20';c.shadowBlur=4;c.fillStyle=e.boss?'#ffce87':e.lv>S.lv+8?'#ef8a71':'#e3eadc';c.fillText('Lv.'+e.lv+' '+e.name,xx,yy-5*s);c.shadowBlur=0;let b=e.boss?55*s:22*s;c.fillStyle='#182322d9';c.fillRect(xx-b,yy,b*2,4*s);c.fillStyle=e.boss?'#e2ac64':'#c78062';c.fillRect(xx-b,yy,b*2*clamp(e.hp/e.max,0,1),4*s)}
+function drawGrasslandCue(c,e,m,w,h,s){
+  if(!e.aggro||dist(P,e)>48)return;
+  const groundPoint=(x,z)=>project([x,heightAt(x,z)+.12,z],m,w,h,3);
+  const traceCircle=(x,z,r)=>{
+    let connected=false,visible=0;
+    c.beginPath();
+    for(let i=0;i<=60;i++){
+      let a=i/60*TAU,pt=groundPoint(x+Math.cos(a)*r,z+Math.sin(a)*r);
+      if(!pt){connected=false;continue}
+      visible++;
+      if(connected)c.lineTo(pt[0],pt[1]);else c.moveTo(pt[0],pt[1]);
+      connected=true;
+    }
+    return visible===61;
+  };
+  c.save();
+  if(e.wind>0){
+    const progress=clamp(1-e.wind/e.windTotal,0,1);
+    c.lineWidth=(2+progress*1.5)*s;
+    c.strokeStyle=progress>.72?'#ffe1a6':'#ff9e58';
+    c.shadowColor='#6e240b';c.shadowBlur=5*s;
+    if(e.attackKind==='毒弾'){
+      // The line terminates at the locked point; it does not track the player.
+      c.beginPath();let previous=false;
+      for(let i=0;i<=16;i++){
+        const t=i/16,pt=project([lerp(e.x,e.attackX,t),lerp(e.y+e.size*.50,e.attackY,t),lerp(e.z,e.attackZ,t)],m,w,h,3);
+        if(!pt){previous=false;continue}
+        if(previous)c.lineTo(pt[0],pt[1]);else c.moveTo(pt[0],pt[1]);
+        previous=true;
+      }
+      c.setLineDash([8*s,7*s]);c.stroke();c.setLineDash([]);
+      traceCircle(e.attackX,e.attackZ,.65);c.stroke();
+    }else{
+      if(traceCircle(e.attackX,e.attackZ,e.attackR)){
+        c.fillStyle='rgba(255,119,44,'+(.10+progress*.14)+')';c.fill();
+      }
+      c.stroke();
+      traceCircle(e.attackX,e.attackZ,e.attackR*.91);
+      c.lineWidth=1.3*s;c.setLineDash([7*s,10*s]);c.stroke();
+    }
+  }else if(isGrasslandRecovering(e,sim)||e.parts.shell?.broken){
+    const recovering=isGrasslandRecovering(e,sim);
+    const at=e.parts.shell?.broken?partCenter(e,{...GRASSLAND_CORE,y:GRASSLAND_CORE.y+.12}):[e.x,e.y+e.size*.43,e.z];
+    const pt=project(at,m,w,h);
+    if(pt){
+      const [x,y]=pt, r=9*s;
+      c.shadowColor='#101c20';c.shadowBlur=5;
+      c.strokeStyle=e.parts.shell?.broken?'#ffba68':'#a2f4d5';c.lineWidth=2*s;
+      c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.stroke();
+      if(recovering){
+        c.fillStyle='#c9ffeb';c.font='bold '+Math.round(12*s)+'px Meiryo';c.textAlign='center';c.fillText('反撃の隙',x,y-15*s);
+        const remain=clamp((e.recoveryUntil-sim)/(e.recoveryUntil-e.recoveryStart),0,1);
+        c.fillStyle='#142b23';c.fillRect(x-27*s,y+14*s,54*s,3*s);c.fillStyle='#a2f4d5';c.fillRect(x-27*s,y+14*s,54*remain*s,3*s);
+      }
+    }
+  }
+  c.restore();
+}
+function drawFX(cam){let cv=$('fx'),c=cv.getContext('2d'),w=cv.width,h=cv.height,s=w/innerWidth,x=w/2,y=h/2;c.clearRect(0,0,w,h);if(state==='title')return;let m=multiply(persp(cam.fov,w/h,.06,5200),look(cam.eye,cam.target));if(damageFlash>0){let gr=c.createRadialGradient(x,y,h*.26,x,y,Math.hypot(x,y));gr.addColorStop(0,'rgba(255,0,0,0)');gr.addColorStop(1,`rgba(199,50,28,${damageFlash*.65})`);c.fillStyle=gr;c.fillRect(0,0,w,h)}for(let e of enemies){if(e.dead)continue;let d=dist(P,e);if(isGrasslandColossus(e))drawGrasslandCue(c,e,m,w,h,s);else if(e.wind>0&&e.attackKind!=='毒弾'&&e.attackKind!=='射撃'&&d<Math.max(200,e.size+50)){c.strokeStyle=`rgba(245,162,70,${.5+Math.sin(sim*12)*.25})`;c.lineWidth=2*s;c.beginPath();let prev=false;for(let i=0;i<=48;i++){let a=i/48*TAU,xx=e.attackX+Math.cos(a)*e.attackR,zz=e.attackZ+Math.sin(a)*e.attackR,pt=project([xx,heightAt(xx,zz)+.09,zz],m,w,h,3);if(!pt){prev=false;continue}if(prev)c.lineTo(pt[0],pt[1]);else c.moveTo(pt[0],pt[1]);prev=true}c.stroke()}if(d>Math.max(85,e.size+400)||d<1)continue;let p=project([e.x,e.y+(e.type==='kaiju'||e.type==='dragon'?.95:.65)*e.size+e.flight+.35,e.z],m,w,h);if(!p)continue;let [xx,yy]=p;c.font=`bold ${e.boss?14*s:11*s}px Meiryo`;c.textAlign='center';c.shadowColor='#101c20';c.shadowBlur=4;c.fillStyle=e.boss?'#ffce87':e.lv>S.lv+8?'#ef8a71':'#e3eadc';c.fillText('Lv.'+e.lv+' '+e.name,xx,yy-5*s);c.shadowBlur=0;let b=e.boss?55*s:22*s;c.fillStyle='#182322d9';c.fillRect(xx-b,yy,b*2,4*s);c.fillStyle=e.boss?'#e2ac64':'#c78062';c.fillRect(xx-b,yy,b*2*clamp(e.hp/e.max,0,1),4*s)}
 for(let a of floaters){let p=project(a.at,m,w,h);if(!p)continue;c.globalAlpha=Math.min(1,a.life*2);c.fillStyle=a.crit?'#ffce84':'#f5f5e8';c.font=`bold ${a.crit?19*s:14*s}px Arial`;c.textAlign='center';c.shadowColor='#151916';c.shadowBlur=3;c.fillText(a.n,p[0],p[1]-(1-a.life)*18*s);c.shadowBlur=0;c.globalAlpha=1}
+drawGrasslandFindHints(c,cam,m,w,h,s);
 if(scoped()){let r=Math.min(h*.44,w*.43);c.fillStyle='#03090af9';c.beginPath();c.rect(0,0,w,h);c.arc(x,y,r,0,TAU,true);c.fill('evenodd');c.strokeStyle='#26332e';c.lineWidth=7*s;c.beginPath();c.arc(x,y,r,0,TAU);c.stroke();c.save();c.beginPath();c.arc(x,y,r-5*s,0,TAU);c.clip();c.lineWidth=1.4*s;c.strokeStyle='#25332d';c.beginPath();c.moveTo(x-r,y);c.lineTo(x+r,y);c.moveTo(x,y-r);c.lineTo(x,y+r);for(let i=-5;i<=5;i++){let d=i*r/12;c.moveTo(x-5*s,y+d);c.lineTo(x+5*s,y+d);c.moveTo(x+d,y-5*s);c.lineTo(x+d,y+5*s)}c.stroke();c.restore();c.fillStyle='#e5f1e2';c.font=`bold ${12*s}px Arial`;c.textAlign='center';c.fillText('5× OPTICAL',x,y-r+25*s)}else if(mount<0){let gap=(aim?4:7+Math.min(6,P.speed*.18))*s,l=7*s;c.strokeStyle='#f1f8e8';c.lineWidth=1.6*s;c.shadowColor='#000';c.shadowBlur=3;c.beginPath();c.moveTo(x-gap-l,y);c.lineTo(x-gap,y);c.moveTo(x+gap,y);c.lineTo(x+gap+l,y);c.moveTo(x,y-gap-l);c.lineTo(x,y-gap);c.moveTo(x,y+gap);c.lineTo(x,y+gap+l);c.stroke();c.shadowBlur=0;c.fillStyle='#fff';c.fillRect(x-.7*s,y-.7*s,1.4*s,1.4*s)}if(hitFlash>0){c.strokeStyle=hitFlash>.22?'#f6c072':'#fff';c.lineWidth=2*s;c.beginPath();for(let i of [-1,1])for(let j of [-1,1]){c.moveTo(x+i*5*s,y+j*5*s);c.lineTo(x+i*12*s,y+j*12*s)}c.stroke()}if(reloading>0){let prog=1-reloading/reloadTotal;c.fillStyle='#101b20c9';c.fillRect(x-60*s,y+43*s,120*s,5*s);c.fillStyle='#e8c689';c.fillRect(x-60*s,y+43*s,120*s*prog,5*s);c.font=`bold ${11*s}px Meiryo`;c.textAlign='center';c.fillText('RELOADING',x,y+37*s)}if(deadTimer>0){c.fillStyle='#0c161baf';c.fillRect(0,0,w,h);c.fillStyle='#f0e2c7';c.font=`bold ${30*s}px Meiryo`;c.textAlign='center';c.fillText('拠点へ帰還中… '+Math.ceil(deadTimer),x,y)}if(recall>0){c.fillStyle='#192922cc';c.fillRect(x-90*s,y+75*s,180*s,6*s);c.fillStyle='#b9d4a4';c.fillRect(x-90*s,y+75*s,180*s*(1-recall/2.5),6*s)}}
 function radar(){const c=$('radar').getContext('2d'),w=168,s=w/(mount>=0?560:240),tx=x=>w/2+(x-P.x)*s,tz=z=>w/2+(z-P.z)*s,zr=zoneAt(P.x,P.z);c.fillStyle='#192b2a';c.fillRect(0,0,w,w);c.strokeStyle='#6a897338';for(let i=0;i<4;i++){c.beginPath();c.arc(w/2,w/2,20*(i+1),0,TAU);c.stroke()}for(let p of PATHS){if(p.zone!==zr.i&&Math.abs(Z[p.zone].x-P.x)>CELL&&Math.abs(Z[p.zone].z-P.z)>CELL)continue;c.strokeStyle=p.main?'#ccb68b90':'#9b97726b';c.lineWidth=p.main?2:1;c.beginPath();p.points.forEach((q,i)=>i?c.lineTo(tx(q.x),tz(q.z)):c.moveTo(tx(q.x),tz(q.z)));c.stroke()}for(let [u,v] of WORLD_DESIGN[zr.i].poi){let x=tx(zr.x+u),z=tz(zr.z+v);if(x>=0&&z>=0&&x<w&&z<w){c.fillStyle='#edd3a0';c.fillRect(x-2,z-2,4,4)}}for(let ch of activeChunks)for(let b of ch.boxes){if(Math.abs(b.x-P.x)>w/s/2+30||Math.abs(b.z-P.z)>w/s/2+30)continue;c.fillStyle='#82917f65';c.fillRect(tx(b.x-b.w/2),tz(b.z-b.l/2),Math.max(1,b.w*s),Math.max(1,b.l*s))}for(let e of enemies){if(e.dead)continue;let x=tx(e.x),z=tz(e.z);if(x<0||z<0||x>w||z>w)continue;c.fillStyle=e.boss?'#edb96a':'#df846a';c.beginPath();c.arc(x,z,e.boss?4:2.5,0,TAU);c.fill()}let x=tx(zr.x),z=tz(zr.z);c.fillStyle='#add1a3';if(x>=0&&z>=0&&x<w&&z<w)c.fillRect(x-3,z-3,6,6);if(waypoint){let q=Z[waypoint.i],dx=q.x-P.x,dz=q.z-P.z,l=Math.hypot(dx,dz)||1,k=Math.min(s,73/l);c.fillStyle='#e7c78b';c.beginPath();c.arc(w/2+dx*k,w/2+dz*k,4,0,TAU);c.fill()}c.save();c.translate(w/2,w/2);c.rotate(P.yaw);c.fillStyle='#ecf4e5';c.beginPath();c.moveTo(0,-7);c.lineTo(5,5);c.lineTo(0,3);c.lineTo(-5,5);c.closePath();c.fill();c.restore();c.fillStyle='#c9d8c8';c.font='9px Arial';c.fillText('N',w/2-3,10)}
-function hud(){let zr=zoneAt(P.x,P.z),w=activeWeapon(),max=mount>=0?VEH[mount].speed:footSpeedWithModifiersKmh(1,footDashActive());$('zoneNum').textContent=String(zr.i+1).padStart(2,'0');$('regionName').textContent=zr.name;let landmark=WORLD_DESIGN[zr.i].poi.find(([x,z])=>Math.hypot(P.x-zr.x-x,P.z-zr.z-z)<38);$('regionName').title=WORLD_DESIGN[zr.i].tag+(landmark?' / '+landmark[3]:'');$('zoneLevel').textContent='推奨 Lv.'+zr.min+(zr.max===9999?' 以上':'–'+zr.max)+(S.clears[zr.i]?' / 上位 '+S.clears[zr.i]:'');$('level').textContent='Lv.'+S.lv;$('xpText').textContent=`${Math.floor(S.xp).toLocaleString()} / ${xpNeed().toLocaleString()} XP`;$('xpFill').style.width=clamp(S.xp/xpNeed()*100,0,100)+'%';$('points').textContent=`能力 ${S.sp} / スキル ${S.kp}`;$('hpText').textContent=`${Math.min(Math.ceil(P.hp),maxHP()).toLocaleString()} / ${maxHP().toLocaleString()}`;$('hpFill').style.width=clamp(P.hp/maxHP()*100,0,100)+'%';$('speed').textContent=Math.round(P.speed*3.6);$('moveLabel').textContent=mount>=0?VEH[mount].name:P.ground?'HUNTER / GROUND':'HUNTER / AIRBORNE';$('maxSpeed').textContent='MAX '+max.toFixed(0)+' km/h';$('vehicleHud').textContent=mount>=0?`車体 ${Math.max(0,Math.ceil(vehicleHP))} / ${VEH[mount].hp}　射撃は降車後`:'ジャンプ '+jumpHeight().toFixed(1)+'m';$('playerStats').textContent=`攻撃 ${Math.round(weaponDamage())}　防御 ${Math.round(armorDef())}　討伐 ${S.kills.reduce((a,b)=>a+b,0)}　KIT ${S.items?.med||0}/${S.items?.stim||0}/${S.items?.repair||0}`;$('weaponName').textContent=w.name+(activeWeaponLevel()>1?' +'+(activeWeaponLevel()-1):'');$('ammo').textContent=mount>=0?'—':String(ammo).padStart(2,'0');$('ammoRest').textContent=reloading>0?' / 装填中':' / ∞';$('weaponStats').textContent=`威力 ${Math.round(weaponDamage())}${w.pellets>1?' × '+w.pellets:''}　射程 ${w.range}m`;$('weaponSlots').textContent='1–0・ホイール：選択 ／ 同じ枠・X：使用';renderHotbar();$('fps').textContent=Math.round(fps)+' FPS';let target=rayHit(eye(),direction(),Math.max(w.range,450),false);let t=target.e||lastTarget;if(t?.dead||t&&dist(t,P)>Math.max(400,t.size+200))t=null;if(!t){let q=enemies.filter(e=>e.boss&&e.aggro&&!e.dead).sort((a,b)=>dist(a,P)-dist(b,P))[0];if(q)t=q}if(t){$('target').style.display='block';$('targetType').textContent=t.boss?'COLOSSUS / '+['通常形態','怒り形態','暴走形態','最終形態'][t.stage]:'TARGET';$('targetName').textContent='Lv.'+t.lv+' '+t.name+(t.boss?`（${t.size}m級）`:'');$('targetHp').style.width=clamp(t.hp/t.max*100,0,100)+'%';$('targetHpText').textContent=Math.ceil(t.hp).toLocaleString()+' / '+t.max.toLocaleString();let p=target.e===t?target.p:targetPart,part=t.parts[p];$('targetPart').textContent=t.boss?(p==='core'?'弱点露出：ダメージ ×2.5':part?`${partLabels[p]}　${part.broken?'破壊済み':Math.ceil(part.hp)+' / '+part.max}`:'部位を狙って破壊せよ'):''}else $('target').style.display='none';let need=3+Math.min(12,S.questClaim[zr.i]*2),q=S.quests[zr.i];$('questSmall').textContent=`${zr.name}の討伐依頼 ${Math.min(q,need)}/${need} 体`+(q>=need?' ／ 拠点で報告':'')+(waypoint?`　目標：${Z[waypoint.i].name} ${Math.round(dist(P,Z[waypoint.i]))}m`:'');let danger=enemies.filter(e=>e.wind>0&&e.aggro&&!e.dead&&dist(e,P)<Math.max(45,e.size*.7+50)).sort((a,b)=>dist(a,P)-dist(b,P))[0];$('danger').textContent=danger?`⚠ ${danger.name}：${danger.attackKind} に注意！`:'';$('hint').style.display=nearBase()||recall>0?'block':'none';$('hint').textContent=recall>0?'拠点転送まで '+recall.toFixed(1)+'秒':'開拓者の町 — 工房・物資店・訓練所・討伐窓口 [I / Tab / J]  /  F 会話  /  G救急 C興奮剤 L修理';radar()}
+function renderFirstHuntGuide(zr){
+ const guide=$('firstHuntGuide'),recipe=WEAPON_BY_ID.get(FIRST_HUNT_WEAPON);
+ if(!guide||!recipe)return;
+ const step=firstHuntGuide(S,{playing:state==='play',zone:zr.i,nearTown:inTown(P.x,P.z),nearForge:nearForge(),isDead:deadTimer>0},recipe,matName);
+ guide.hidden=!step||step.stage==='complete';
+ if(!step)return;
+ if(step.stage==='complete'){
+  S.firstHuntDone=true;
+  save();
+  notice('新しい武器で再出撃。次は草原の巨角甲虫に挑もう。');
+  return;
+ }
+ const title=$('firstHuntTitle'),detail=$('firstHuntText');
+ const head='初狩り '+(step.step+1)+'/3　'+step.title;
+ if(title.textContent!==head)title.textContent=head;
+ if(detail.textContent!==step.text)detail.textContent=step.text;
+}
+function hud(){let zr=zoneAt(P.x,P.z);renderFirstHuntGuide(zr);let w=activeWeapon(),max=mount>=0?VEH[mount].speed:footSpeedWithModifiersKmh(1,footDashActive());$('zoneNum').textContent=String(zr.i+1).padStart(2,'0');$('regionName').textContent=zr.name;let landmark=WORLD_DESIGN[zr.i].poi.find(([x,z])=>Math.hypot(P.x-zr.x-x,P.z-zr.z-z)<38);$('regionName').title=WORLD_DESIGN[zr.i].tag+(landmark?' / '+landmark[3]:'');$('zoneLevel').textContent='推奨 Lv.'+zr.min+(zr.max===9999?' 以上':'–'+zr.max)+(S.clears[zr.i]?' / 上位 '+S.clears[zr.i]:'');$('level').textContent='Lv.'+S.lv;$('xpText').textContent=`${Math.floor(S.xp).toLocaleString()} / ${xpNeed().toLocaleString()} XP`;$('xpFill').style.width=clamp(S.xp/xpNeed()*100,0,100)+'%';$('points').textContent=`能力 ${S.sp} / スキル ${S.kp}`;$('hpText').textContent=`${Math.min(Math.ceil(P.hp),maxHP()).toLocaleString()} / ${maxHP().toLocaleString()}`;$('hpFill').style.width=clamp(P.hp/maxHP()*100,0,100)+'%';$('speed').textContent=Math.round(P.speed*3.6);$('moveLabel').textContent=mount>=0?VEH[mount].name:P.ground?'HUNTER / GROUND':'HUNTER / AIRBORNE';$('maxSpeed').textContent='MAX '+max.toFixed(0)+' km/h';$('vehicleHud').textContent=mount>=0?`車体 ${Math.max(0,Math.ceil(vehicleHP))} / ${VEH[mount].hp}　射撃は降車後`:'ジャンプ '+jumpHeight().toFixed(1)+'m';$('playerStats').textContent=`攻撃 ${Math.round(weaponDamage())}　防御 ${Math.round(armorDef())}　討伐 ${S.kills.reduce((a,b)=>a+b,0)}　KIT ${S.items?.med||0}/${S.items?.stim||0}/${S.items?.repair||0}`;$('weaponName').textContent=w.name+(activeWeaponLevel()>1?' +'+(activeWeaponLevel()-1):'');$('ammo').textContent=mount>=0?'—':String(ammo).padStart(2,'0');$('ammoRest').textContent=reloading>0?' / 装填中':' / ∞';$('weaponStats').textContent=`威力 ${Math.round(weaponDamage())}${w.pellets>1?' × '+w.pellets:''}　射程 ${w.range}m`;$('weaponSlots').textContent='1–0・ホイール：選択 ／ 同じ枠・X：使用';renderHotbar();$('fps').textContent=Math.round(fps)+' FPS';let target=rayHit(eye(),direction(),Math.max(w.range,450),false);let t=target.e||lastTarget;if(t?.dead||t&&dist(t,P)>Math.max(400,t.size+200))t=null;if(!t){let q=enemies.filter(e=>e.boss&&e.aggro&&!e.dead).sort((a,b)=>dist(a,P)-dist(b,P))[0];if(q)t=q}if(t){$('target').style.display='block';$('targetType').textContent=t.boss?'COLOSSUS / '+['通常形態','怒り形態','暴走形態','最終形態'][t.stage]:'TARGET';$('targetName').textContent='Lv.'+t.lv+' '+t.name+(t.boss?`（${t.size}m級）`:'');$('targetHp').style.width=clamp(t.hp/t.max*100,0,100)+'%';$('targetHpText').textContent=Math.ceil(t.hp).toLocaleString()+' / '+t.max.toLocaleString();let p=target.e===t?target.p:targetPart,part=t.parts[p];$('targetPart').textContent=t.boss?(p==='core'?'弱点露出：ダメージ ×2.5':part?`${partLabels[p]}　${part.broken?'破壊済み':Math.ceil(part.hp)+' / '+part.max}`:'部位を狙って破壊せよ'):''}else $('target').style.display='none';let need=3+Math.min(12,S.questClaim[zr.i]*2),q=S.quests[zr.i];$('questSmall').textContent=`${zr.name}の討伐依頼 ${Math.min(q,need)}/${need} 体`+(q>=need?' ／ 拠点で報告':'')+(waypoint?`　目標：${Z[waypoint.i].name} ${Math.round(dist(P,Z[waypoint.i]))}m`:'');let danger=enemies.filter(e=>e.wind>0&&e.aggro&&!e.dead&&dist(e,P)<Math.max(45,e.size*.7+50)).sort((a,b)=>dist(a,P)-dist(b,P))[0];let grasslandBoss=enemies.find(e=>isGrasslandColossus(e)&&e.aggro&&!e.dead&&dist(e,P)<48),bossCue=grasslandBoss&&grasslandBattleCue(grasslandBoss,sim),dangerEl=$('danger');if(bossCue&&(bossCue.mode!=='core'||!danger)){dangerEl.dataset.bossCue=bossCue.mode;dangerEl.textContent=bossCue.label}else{delete dangerEl.dataset.bossCue;dangerEl.textContent=danger?`⚠ ${danger.name}：${danger.attackKind} に注意！`:'';}$('hint').style.display=nearBase()||recall>0?'block':'none';$('hint').textContent=recall>0?'拠点転送まで '+recall.toFixed(1)+'秒':'開拓者の町 — 工房・物資店・訓練所・討伐窓口 [I / Tab / J]  /  F 会話  /  G救急 C興奮剤 L修理';radar()}
 const TABS=[['stats','能力'],['skills','スキル'],['gear','鍛冶屋'],['inventory','アイテム'],['armor','防具工房'],['vehicle','乗り物'],['shop','物資店'],['materials','保管庫'],['map','世界地図'],['quest','討伐依頼'],['book','図鑑'],['settings','設定'],['debug','デバッグ']];
 function button(label,action,disabled=false,primary=false){return `<button data-action="${action}" ${disabled?'disabled':''} class="${primary?'primary':''}">${label}</button>`}
 function costHtml(c){let a=Object.entries(c);return a.length?'<div class="cost">'+a.map(([k,v])=>`<span style="color:${(S.mat[k]||0)>=v?'#b8d6aa':'#e7a895'}">${matName(k)} ${(S.mat[k]||0)}/${v}</span>`).join('　')+'</div>':'<div class="cost">所持・初期装備</div>'}
@@ -897,7 +1188,7 @@ else if(tab==='gear'){
  body.innerHTML=baseNotice+renderWeaponWorkshop({
   categories:WEAP,weapons:ARSENAL,selection:forgeSelection,equipped:S.weaponId,
   owned:S.ownedWeapons,materials:S.mat,level:S.lv,atBase,
-  recipe:weaponForgeRecipe,materialName:matName,reloadTime,art:weaponArtAssets,
+  recipe:weaponForgeRecipe,materialName:matName,materialSource:key=>describeForgeMaterialSource(key,Z),reloadTime,art:weaponArtAssets,
  });
 }
 else if(tab==='inventory'){
@@ -918,7 +1209,7 @@ else if(tab==='armor'){
 else if(tab==='vehicle'){menuTitle('乗り物工房','戦闘は徒歩で、長距離移動は車両で。');body.innerHTML=baseNotice+'<div class="notice">停車してV（またはクイックスロット）で乗車。乗車には3秒かかり、移動・被弾で中止します。降車は即時。燃料無制限。Shiftで全速。ジェットはSpaceで上昇、Ctrlで下降。損傷した車両は拠点で無料修理。</div><div class="cardgrid">'+VEHICLE_ORDER.map(i=>[VEH[i],i]).map(([a,i])=>`<div class="item ${S.veh===i&&S.vehicles[i]?'equipped':S.vehicles[i]?'owned':''}"><h3>${a.name}</h3><div class="statValue">${a.speed} km/h</div><div class="desc">耐久 ${a.hp}　必要 Lv.${a.lv}<br>${a.desc}</div>${costHtml(a.cost)}<div class="row">${S.vehicles[i]?button(S.veh===i?'選択中':'選択','vehicle:'+i,S.veh===i,true):button('製造','craft:vehicle:'+i,!atBase||S.lv<a.lv||!afford(a.cost),true)}</div></div>`).join('')+'</div>'}
 else if(tab==='shop'){menuTitle('物資店','町で使える携帯アイテムを購入できます。');body.innerHTML=baseNotice+`<div class="notice">購入品は「アイテム」の消耗品へ。クイックスロットに登録して使えます。</div><div class="cardgrid">${SHOP.map(a=>`<div class="item"><h3>${a.name}</h3><div class="statValue">所持 ${(S.items?.[a.key]||0)}</div><div class="desc">${a.desc}</div>${costHtml(a.cost)}<div class="row">${button('購入','buy:'+a.key,!atBase||!afford(a.cost),true)}</div></div>`).join('')}</div>`}
 else if(tab==='materials'){menuTitle('素材保管庫','獲得した素材は自動保管。死亡しても失いません。');body.innerHTML='<div class="cardgrid">'+materialIds.map(k=>`<div class="item material-card"><img data-material-icon="${k}" src="./material-icons/${k}.webp" width="56" height="56" alt="" decoding="async" loading="lazy"><h3>${matName(k)}</h3><div class="statValue">${(S.mat[k]||0).toLocaleString()}</div><div class="desc">${k.startsWith('z')?Z[+k.slice(1)].name+'の敵から入手':'敵の討伐・部位破壊で入手'}</div></div>`).join('')+'</div>'}
-else if(tab==='map'){menuTitle('世界地図',`4.48km × 1.792km ／ ${S.discovered.length}/10 転送地点発見`);body.innerHTML=`<div class="notice">地域は最初から自由に進入できます。地域中央の転送地点に近づくと転送が可能になります。未発見地域は目標設定で誘導できます。</div><div class="mapGrid"><div><canvas width="900" height="400" id="worldMap"></canvas><div class="tiny">◆ 拠点 / ○ 転送地点 / ▲ ボス / 白 現在地</div></div><div class="regionList">${Z.map(z=>`<div class="item ${S.discovered.includes(z.i)?'owned':''}" style="padding:8px"><div class="row between"><b>${z.i+1}. ${z.name}</b><span class="tiny">Lv.${z.min}〜</span></div><div class="row">${button('目標設定','way:'+z.i)}${button(S.discovered.includes(z.i)?'転送':'未発見','warp:'+z.i,!S.discovered.includes(z.i),true)}</div></div>`).join('')}</div></div>`;worldMap()}
+else if(tab==='map'){menuTitle('世界地図',`4.48km × 1.792km ／ ${S.discovered.length}/10 転送地点発見`);body.innerHTML=`<div class="notice">地域は最初から自由に進入できます。地域中央の転送地点に近づくと転送が可能になります。未発見地域は目標設定で誘導できます。</div>${grasslandFindsMapNote()}<div class="mapGrid"><div><canvas width="900" height="400" id="worldMap"></canvas><div class="tiny">◆ 拠点 / ○ 転送地点 / ▲ ボス / 白 現在地</div></div><div class="regionList">${Z.map(z=>`<div class="item ${S.discovered.includes(z.i)?'owned':''}" style="padding:8px"><div class="row between"><b>${z.i+1}. ${z.name}</b><span class="tiny">Lv.${z.min}〜</span></div><div class="row">${button('目標設定','way:'+z.i)}${button(S.discovered.includes(z.i)?'転送':'未発見','warp:'+z.i,!S.discovered.includes(z.i),true)}</div></div>`).join('')}</div></div>`;worldMap()}
 else if(tab==='quest'){menuTitle('討伐掲示板','地域ごとの繰り返し依頼 ／ 拠点で報告');body.innerHTML='<div class="cardgrid">'+Z.map(z=>{let need=3+Math.min(12,S.questClaim[z.i]*2),n=S.quests[z.i],xp=(40+z.min*6)*need;return `<div class="item ${n>=need?'owned':''}"><h3>${z.name}：生物討伐</h3><div class="desc">通常生物を ${need} 体討伐　報酬 ${xp.toLocaleString()} XP / ${z.mat} ×${need}</div><div class="bar xp"><i style="width:${clamp(n/need*100,0,100)}%"></i></div><div class="row between"><span>${Math.min(n,need)} / ${need} 体</span>${button('報告','quest:'+z.i,!atBase||n<need,true)}</div><div class="tiny">巨獣討伐 ${S.clears[z.i]} 回　最速 ${S.best[z.i]?S.best[z.i].toFixed(1)+'秒':'—'}</div></div>`}).join('')+'</div>'}
 else if(tab==='book'){menuTitle('モンスター図鑑',`討伐記録 ${Object.keys(S.species).length}/30種　上位個体は討伐ごとに強化`);body.innerHTML=Z.map(z=>`<div class="titleline" style="margin-top:15px"><h3>${z.name}　Lv.${z.min}〜</h3><span class="pill">素材 ${z.mat}</span></div><div class="cardgrid">${z.names.map((n,i)=>{let count=S.species[z.i+'-'+(i===2?'boss':i)]||0;return `<div class="item"><div class="row between"><h3>${n}</h3><span class="pill">${count?'討伐 '+count:'未討伐'}</span></div><div class="desc">${i===2?z.bossSize+'m級 巨獣 / 甲殻・頭・脚'+(['dragon','wasp'].includes(z.bossType)?'・翼':'')+(['dragon','scorpion','lizard','kaiju'].includes(z.bossType)?'・尾':''):'通常生物'}<br>主な素材：${z.mat}${i===2?'・巨獣核・心臓':'・甲殻・牙'}</div></div>`}).join('')}</div>`).join('')}
 else if(tab==='settings'){menuTitle('設定・操作','ゲーム設定は即時反映');body.innerHTML=`<div class="settings"><label>マウス感度<input type="range" id="sensInput" min=".2" max="2.8" step=".1" value="${cfg.sens}"><span id="sensValue">${cfg.sens.toFixed(1)}</span></label><label>視野角<input type="range" id="fovInput" min="55" max="100" value="${cfg.fov}"><span id="fovValue">${cfg.fov}°</span></label><label>音量<input type="range" id="volInput" min="0" max="100" value="${Math.round(cfg.volume*100)}"><span id="volValue">${Math.round(cfg.volume*100)}%</span></label><label>乗り物の速度補正<input type="range" id="paceInput" min="40" max="100" step="5" value="${S.pace||100}"><span id="paceValue">${S.pace||100}%</span></label><label>描画品質<select id="qualityInput"><option value="0" ${cfg.quality===0?'selected':''}>軽量</option><option value="1" ${cfg.quality===1?'selected':''}>標準</option><option value="2" ${cfg.quality===2?'selected':''}>高品質</option></select><span></span></label></div><div class="notice">Raw Input対応ブラウザで有効化を試行。動的スパイクフィルターは常時有効。<br>描画：${renderer.backend} ／ 音響：${window.Tone?'Tone.js':'Web Audio 内蔵'}</div><div class="guide">${[['WASD',`移動（徒歩の基本速度 ${FOOT_SPEED_KMH}km/h）`],['Shift','徒歩：地上・空中ダッシュ（習得後）／乗り物：全速'],['Space','ジャンプ／2段ジャンプ後の長押しで滑空（習得後）／ジェット上昇'],['Ctrl','徒歩：精密歩行 / ジェット下降'],['左 / 右クリック','射撃 / 照準'],['R','装填（残弾0で自動）'],['1〜0・ホイール','クイックスロットを選択（10枠目は0）'],['X / 同じ枠を再押下','選んだアイテムを使用'],['E','応急処置（習得後）'],['V','停車して乗車（3秒）／降車'],['B','拠点帰還'],['Tab / K / I','能力 / スキル / アイテム'],['M / J / Esc','地図 / 依頼 / メニュー']].map(([k,d])=>`<div><b>${k}</b>　${d}</div>`).join('')}</div><div class="titleButtons">${button('手動セーブ','save',false,true)}${button('タイトルへ','title')}</div>`;for(let [id,k,fmt] of [['sens','sens',x=>x.toFixed(1)],['fov','fov',x=>x+'°'],['vol','volume',x=>Math.round(x*100)+'%']])$(id+'Input').oninput=e=>{cfg[k]=+e.target.value/(k==='volume'?100:1);$(id+'Value').textContent=fmt(cfg[k]);sound.volume()};$('paceInput').oninput=e=>{S.pace=+e.target.value;$('paceValue').textContent=S.pace+'%';save()};$('qualityInput').onchange=e=>{cfg.quality=+e.target.value;resize();worldDirty=true;updateWorld(true)}}
@@ -935,7 +1226,7 @@ else if(tab==='debug'){
  </div>`
  + (workspaceDebugReturn ? '' : `<div class="row" style="flex-wrap:wrap">${button('建物一覧を開く','inspect:buildings')}${button('Lv.+10','debug:lv10')}${button('全装備・全車両解放','debug:unlock')}${button('全地域転送解放','debug:regions')}${button('HP全回復','debug:heal')}${button('能力・スキル再振分','debug:resetStats')}</div><h3>巨獣の近くへ移動（発見済みにする）</h3><div class="cardgrid">${Z.map(z=>`<div class="item"><h3>${z.names[2]}</h3><div class="desc">${z.name} / ${z.bossSize}m級</div>${button('ボスへ移動','debug:boss:'+z.i)}</div>`).join('')}</div>`)
 }}
-function worldMap(){let cv=$('worldMap');if(!cv)return;let c=cv.getContext('2d'),w=cv.width,h=cv.height,scale=Math.min((w-20)/W,(h-32)/H),ox=(w-W*scale)/2,oz=(h-H*scale)/2,tx=x=>ox+x*scale,tz=z=>oz+z*scale;c.fillStyle='#101c21';c.fillRect(0,0,w,h);for(let z of Z){let x=tx(z.x-CELL/2),y=tz(z.z-CELL/2),l=CELL*scale,N=25,step=CELL/N;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let wx=z.x-CELL/2+(i+.5)*step,wz=z.z-CELL/2+(j+.5)*step,hh=heightAt(wx,wz),a=surfaceAt(wx,wz,hh),v=Math.min(1.35,.78+Math.max(0,hh)*.005);let col=a.tile===9?[.27,.52,.58]:a.col;c.fillStyle='rgb('+col.map(vv=>Math.round(clamp(vv*v*184,0,255))).join(',')+')';c.fillRect(x+i*l/N,y+j*l/N,l/N+1,l/N+1)}c.strokeStyle='#d1dbba55';c.strokeRect(x,y,l,l)}for(let p of POOLS){c.fillStyle=p.kind==='ice'?'#9dc9db':p.kind==='lava'?'#db6a36':p.kind==='rift'?'#ae6bbf':'#548c99';c.beginPath();c.arc(tx(p.x),tz(p.z),p.r*scale,0,TAU);c.fill()}for(let ch of CHANNELS){if(!ch)continue;let zr=zoneAt(ch.x,ch.z);c.strokeStyle=ch.kind==='lava'?'#b94d30':ch.kind==='rift'?'#ab65c1':ch.kind==='dry'?'#897561':'#608c99';c.lineWidth=2;c.beginPath();for(let j=0;j<=40;j++){let z=zr.z-396+j*19.8;j?c.lineTo(tx(channelX(ch,z)),tz(z)):c.moveTo(tx(channelX(ch,z)),tz(z))}c.stroke()}for(let p of PATHS){c.strokeStyle=p.main?'#e6c99bce':'#d2b79495';c.lineWidth=p.main?1.6:1;c.beginPath();p.points.forEach((q,i)=>i?c.lineTo(tx(q.x),tz(q.z)):c.moveTo(tx(q.x),tz(q.z)));c.stroke()}for(let z of Z){let x=tx(z.x-CELL/2),y=tz(z.z-CELL/2),l=CELL*scale;for(let [u,v] of WORLD_DESIGN[z.i].poi){c.fillStyle='#f8deac';c.strokeStyle='#283132';let a=tx(z.x+u),b=tz(z.z+v);c.fillRect(a-2,b-2,4,4);c.strokeRect(a-2,b-2,4,4)}c.fillStyle='#111e20e0';c.fillRect(x+3,y+3,l-6,32);c.fillStyle='#f2f1e7';c.textAlign='center';c.font='bold 13px Meiryo';c.fillText(z.name,x+l/2,y+16);c.font='10px Meiryo';c.fillText('Lv.'+z.min+'〜',x+l/2,y+28);c.fillStyle='#ffb16c';c.beginPath();c.moveTo(tx(z.x),tz(bossZ(z))-6);c.lineTo(tx(z.x)-5,tz(bossZ(z))+5);c.lineTo(tx(z.x)+5,tz(bossZ(z))+5);c.fill();c.strokeStyle=S.discovered.includes(z.i)?'#f3f5d2':'#24352b';c.lineWidth=2;c.beginPath();c.arc(tx(z.x),tz(z.z),5,0,TAU);c.stroke()}c.fillStyle='#d9edc5';c.save();c.translate(tx(HOME.x),tz(HOME.z));c.rotate(Math.PI/4);c.fillRect(-4,-4,8,8);c.restore();if(waypoint){c.strokeStyle='#eace8f';c.setLineDash([5,5]);c.beginPath();c.moveTo(tx(P.x),tz(P.z));c.lineTo(tx(Z[waypoint.i].x),tz(Z[waypoint.i].z));c.stroke();c.setLineDash([])}c.fillStyle='#fff';c.beginPath();c.arc(tx(P.x),tz(P.z),5,0,TAU);c.fill();c.strokeStyle='#152221';c.stroke();c.font='bold 11px Meiryo';c.fillText('現在地',tx(P.x),tz(P.z)+16);c.textAlign='left';c.font='10px Meiryo';c.fillStyle='#cbd9d3';c.fillText('━━ 道路     ■ 名所     ▲ 巨獣     ○ 転送地点',ox,h-5)}
+function worldMap(){let cv=$('worldMap');if(!cv)return;let c=cv.getContext('2d'),w=cv.width,h=cv.height,scale=Math.min((w-20)/W,(h-32)/H),ox=(w-W*scale)/2,oz=(h-H*scale)/2,tx=x=>ox+x*scale,tz=z=>oz+z*scale;c.fillStyle='#101c21';c.fillRect(0,0,w,h);for(let z of Z){let x=tx(z.x-CELL/2),y=tz(z.z-CELL/2),l=CELL*scale,N=25,step=CELL/N;for(let j=0;j<N;j++)for(let i=0;i<N;i++){let wx=z.x-CELL/2+(i+.5)*step,wz=z.z-CELL/2+(j+.5)*step,hh=heightAt(wx,wz),a=surfaceAt(wx,wz,hh),v=Math.min(1.35,.78+Math.max(0,hh)*.005);let col=a.tile===9?[.27,.52,.58]:a.col;c.fillStyle='rgb('+col.map(vv=>Math.round(clamp(vv*v*184,0,255))).join(',')+')';c.fillRect(x+i*l/N,y+j*l/N,l/N+1,l/N+1)}c.strokeStyle='#d1dbba55';c.strokeRect(x,y,l,l)}for(let p of POOLS){c.fillStyle=p.kind==='ice'?'#9dc9db':p.kind==='lava'?'#db6a36':p.kind==='rift'?'#ae6bbf':'#548c99';c.beginPath();c.arc(tx(p.x),tz(p.z),p.r*scale,0,TAU);c.fill()}for(let ch of CHANNELS){if(!ch)continue;let zr=zoneAt(ch.x,ch.z);c.strokeStyle=ch.kind==='lava'?'#b94d30':ch.kind==='rift'?'#ab65c1':ch.kind==='dry'?'#897561':'#608c99';c.lineWidth=2;c.beginPath();for(let j=0;j<=40;j++){let z=zr.z-396+j*19.8;j?c.lineTo(tx(channelX(ch,z)),tz(z)):c.moveTo(tx(channelX(ch,z)),tz(z))}c.stroke()}c.strokeStyle='#638d98';c.lineWidth=1.7;c.beginPath();for(let vz=VALLEY_WATER_START;vz<=VALLEY_WATER_END;vz+=8){const row=valleyWaterRow(vz);if(vz===VALLEY_WATER_START)c.moveTo(tx(row.x),tz(vz));else c.lineTo(tx(row.x),tz(vz));}c.stroke();for(let p of PATHS){c.strokeStyle=p.main?'#e6c99bce':'#d2b79495';c.lineWidth=p.main?1.6:1;c.beginPath();p.points.forEach((q,i)=>i?c.lineTo(tx(q.x),tz(q.z)):c.moveTo(tx(q.x),tz(q.z)));c.stroke()}for(let z of Z){let x=tx(z.x-CELL/2),y=tz(z.z-CELL/2),l=CELL*scale;for(let [u,v] of WORLD_DESIGN[z.i].poi){c.fillStyle='#f8deac';c.strokeStyle='#283132';let a=tx(z.x+u),b=tz(z.z+v);c.fillRect(a-2,b-2,4,4);c.strokeRect(a-2,b-2,4,4)}c.fillStyle='#111e20e0';c.fillRect(x+3,y+3,l-6,32);c.fillStyle='#f2f1e7';c.textAlign='center';c.font='bold 13px Meiryo';c.fillText(z.name,x+l/2,y+16);c.font='10px Meiryo';c.fillText('Lv.'+z.min+'〜',x+l/2,y+28);c.fillStyle='#ffb16c';c.beginPath();c.moveTo(tx(z.x),tz(bossZ(z))-6);c.lineTo(tx(z.x)-5,tz(bossZ(z))+5);c.lineTo(tx(z.x)+5,tz(bossZ(z))+5);c.fill();c.strokeStyle=S.discovered.includes(z.i)?'#f3f5d2':'#24352b';c.lineWidth=2;c.beginPath();c.arc(tx(z.x),tz(z.z),5,0,TAU);c.stroke()}paintGrasslandFindsOnMap(c,tx,tz);c.fillStyle='#d9edc5';c.save();c.translate(tx(HOME.x),tz(HOME.z));c.rotate(Math.PI/4);c.fillRect(-4,-4,8,8);c.restore();if(waypoint){c.strokeStyle='#eace8f';c.setLineDash([5,5]);c.beginPath();c.moveTo(tx(P.x),tz(P.z));c.lineTo(tx(Z[waypoint.i].x),tz(Z[waypoint.i].z));c.stroke();c.setLineDash([])}c.fillStyle='#fff';c.beginPath();c.arc(tx(P.x),tz(P.z),5,0,TAU);c.fill();c.strokeStyle='#152221';c.stroke();c.font='bold 11px Meiryo';c.fillText('現在地',tx(P.x),tz(P.z)+16);c.textAlign='left';c.font='10px Meiryo';c.fillStyle='#cbd9d3';c.fillText('━━ 道路     ■ 名所     ▲ 巨獣     ○ 転送地点',ox,h-5)}
 function weaponForgeRecipe(w,n){return n?costUp(w,n,Math.max(0,Math.floor(w.i-2))):w.cost}
 function menuAction(a){let [t,k,v]=a.split(':');
 if(t==='debug'&&k==='resetSave'){
@@ -968,7 +1259,7 @@ if(t==='debug'&&k==='unlock'){
 }
 if(t==='skill-details'){showSkillDetails(k);return}
 if(t==='play-slot'){selectQuick(Number(k));return}
-if(t==='forge-category'||t==='forge-back'||t==='forge-select'){
+if(t==='forge-category'||t==='forge-back'||t==='forge-select'||t==='forge-starter'){
  if(tab!=='gear')return;
  const prev=forgeSelection,next=navigateForge(prev,t,k,WEAP,ARSENAL);
  if(next===prev)return;
@@ -976,7 +1267,7 @@ if(t==='forge-category'||t==='forge-back'||t==='forge-select'){
  const scope=$('panelBody');
  const focus=t==='forge-back'?`[data-action="forge-category:${prev.category}"]`:t==='forge-category'?'[data-action^="forge-select:"]':`[data-action="forge-select:${next.weapon}"]`;
  scope.querySelector(focus)?.focus({preventScroll:true});
- if(t==='forge-select'&&matchMedia('(max-width: 560px)').matches)
+ if((t==='forge-select'||t==='forge-starter')&&matchMedia('(max-width: 560px)').matches)
   $('forge-details').scrollIntoView({block:'nearest'});
  return;
 }
@@ -1065,7 +1356,7 @@ function lock(){
  }
  try{C.requestPointerLock({unadjustedMovement:true})?.catch(ordinary)}catch{ordinary()}
 }
-function setState(s,capture=true){if(s!=='play'){forgeHint.hidden=true;hotbar.hidden=true}if(s!=='play'){closeResidentTalk();residentHint.hidden=true;}state=s;$('title').classList.toggle('hidden',s!=='title');$('menu').classList.toggle('hidden',s!=='menu');$('hud').classList.toggle('on',s!=='title');$('touch').classList.toggle('active',s==='play');if(s==='play'){if(capture||!waitingForMouse())sound.start();if(capture)lock()}else{clearInput();if(document.pointerLockElement===C)document.exitPointerLock();sound.pause();if(s==='title'){startedWorld=false;titleInfo()}}updateResumeHint()}
+function setState(s,capture=true){if(s!=='play'){forgeHint.hidden=true;hotbar.hidden=true;const guide=$('firstHuntGuide');if(guide)guide.hidden=true}if(s!=='play'){closeResidentTalk();residentHint.hidden=true;}state=s;$('title').classList.toggle('hidden',s!=='title');$('menu').classList.toggle('hidden',s!=='menu');$('hud').classList.toggle('on',s!=='title');$('touch').classList.toggle('active',s==='play');if(s==='play'){if(capture||!waitingForMouse())sound.start();if(capture)lock()}else{clearInput();if(document.pointerLockElement===C)document.exitPointerLock();sound.pause();if(s==='title'){startedWorld=false;titleInfo()}}updateResumeHint()}
 function openMenu(t='stats'){if(t==='gear'&&tab!=='gear')forgeSelection=emptyForgeSelection();if(t!=='skills'&&skillDialog.open)skillDialog.close();if(t!=='debug'&&debugResetDialog.open)debugResetDialog.close('cancel');tab=t;setState('menu');menuRender()}
 function resume(){
  if(workspaceDebugReturn){parent.postMessage({channel:WORKSPACE_CHANNEL,type:'close-debug'},location.origin);return}
@@ -1100,7 +1391,7 @@ function recoverBlockedStart(){
  const z=byMonument?HOME:zoneAt(P.x,P.z);
  P.x=z.x;P.z=z.z+4;P.y=heightAt(P.x,P.z);P.vx=P.vz=P.vy=0;updateWorld(true);
 }
-function start(){startedWorld=true;updateWorld(true);recoverBlockedStart();if(!enemies.length)seedStart();spawnUpdate(2);setState('play');hud();notice('まずは開拓者の町で装備と物資を整え、草原へ出撃しよう')}
+function start(){startedWorld=true;updateWorld(true);recoverBlockedStart();if(!enemies.length)seedStart();spawnUpdate(2);setState('play');hud();if(readFirstHuntDone(S))notice('開拓者の町を拠点に、次の狩りに出かけよう')}
 $('start').onclick=start;$('titleSettings').onclick=()=>openMenu('settings');$('resume').onclick=resume;$('newGame').onclick=()=>{if(!confirm('保存データを削除して最初から開始しますか？'))return;S=initial();storedAmmo.clear();pickedQuick=null;forgeSelection=emptyForgeSelection();enemies=[];activeBoss.clear();deadBodies=[];projectiles=[];lastTarget=null;goBase();seedStart();save();start()};document.addEventListener('click',e=>{let a=e.target.closest('[data-tab]');if(a){openMenu(a.dataset.tab);return}a=e.target.closest('[data-action]');if(a&&!a.disabled)menuAction(a.dataset.action)});
 let lastMouse=0,emaMouse=6;function mouseLook(dx,dy,tm){let dt=clamp(tm-lastMouse,1,80);lastMouse=tm;let m=Math.hypot(dx,dy),threshold=Math.max(75,emaMouse*5+dt*3);if(m>Math.max(450,threshold*3))return;if(m>threshold){dx*=threshold/m;dy*=threshold/m;m=threshold}emaMouse=lerp(emaMouse,m,.12);let sensitivity=cfg.sens*.002*(scoped()?.2:aim?.7:1);gunSwayX=clamp(gunSwayX+dx*.015,-1,1);P.yaw+=dx*sensitivity;P.pitch=clamp(P.pitch-dy*sensitivity,-1.50,1.50)}
 if(inWorkspace){
@@ -1128,7 +1419,7 @@ const menuKeys={Tab:'stats',KeyK:'skills',KeyI:'inventory',KeyM:'map',KeyJ:'ques
  }
  if(e.code==='KeyF'&&state==='play'&&!e.repeat){
   if(nearForge()&&mount<0){e.preventDefault();openMenu('gear');return}
-  if(openResidentTalk())e.preventDefault();
+  if(openResidentTalk()||openGrasslandFind())e.preventDefault();
   return;
  }
 

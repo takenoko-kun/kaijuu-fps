@@ -1,7 +1,8 @@
+import { fetchPackedCreature as fetchPackedGlb } from "../preview/packed-creature";
 import type { BuildingViewer } from "../buildings/building-model";
 import { weaponArtAssets } from "../game/weapon-art-assets";
 import {
-  countIntegratedWeaponProduction, filterWeaponProductionEntries, getWeaponProductionSteps,
+  countIntegratedWeaponProduction, countReadyWeaponProduction, countWiredWeaponProduction, filterWeaponProductionEntries, getWeaponProductionSteps,
   weaponProductionCategoryCounts, weaponProductionEntries, type WeaponProductionEntry,
 } from "./weapon-production-data";
 
@@ -36,6 +37,7 @@ function createModelPreview(name: string, stages: readonly Stage[]) {
   const choose = element("select");
   const chooseLabel = element("label", "", "表示モデル");
   const status = element("p", "weapon-production-model-status");
+  const downloadStatus = element("p", "weapon-production-model-status");
   const canvas = element("canvas");
   canvas.setAttribute("aria-label", name + "の3Dプレビュー");
   canvas.hidden = true;
@@ -43,28 +45,34 @@ function createModelPreview(name: string, stages: readonly Stage[]) {
   open.type = reset.type = "button";
   open.setAttribute("aria-expanded", "false");
   status.setAttribute("role", "status");
+  downloadStatus.setAttribute("role", "status");
   for (const [index, model] of models.entries()) choose.append(new Option(model.label, String(index)));
   const defaultIndex = Math.max(0, models.findIndex(model => model.id === "game"));
   choose.value = String(defaultIndex);
   chooseLabel.hidden = models.length <= 1;
   chooseLabel.append(choose);
   controls.append(chooseLabel, open, reset, download);
-  box.append(element("h3", "", "実モデル比較"), controls, canvas, status);
+  box.append(element("h3", "", "実モデル比較"), controls, canvas, status, downloadStatus);
   let viewer: BuildingViewer | undefined;
   let expanded = false;
   let revision = 0;
+  let reader: AbortController | undefined;
+  let saving = false;
 
   function currentModel() { return models[Number(choose.value)] ?? models[defaultIndex]; }
 
   function syncLink() {
     const model = currentModel();
-    download.href = model.glb.src;
-    download.download = model.glb.filename;
+    download.href = model.glb.src + (model.glb.packed ? ".gz" : "");
+    download.download = model.glb.filename + (model.glb.packed ? ".gz" : "");
+    downloadStatus.textContent = "";
     download.textContent = model.label + "のGLBを保存";
   }
 
   function close() {
     revision++;
+    reader?.abort();
+    reader = undefined;
     expanded = false;
     viewer?.dispose();
     viewer = undefined;
@@ -78,6 +86,9 @@ function createModelPreview(name: string, stages: readonly Stage[]) {
   async function load() {
     const model = currentModel();
     const ticket = ++revision;
+    reader?.abort();
+    const request = new AbortController();
+    reader = request;
     status.textContent = "3Dモデルを読み込み中…";
     reset.hidden = true;
     try {
@@ -85,7 +96,11 @@ function createModelPreview(name: string, stages: readonly Stage[]) {
       if (!expanded || ticket !== revision) return;
       canvas.hidden = false;
       viewer ??= new BuildingViewer(canvas);
-      const triangles = await viewer.load(new URL(model.glb.src, location.href));
+      viewer.clear();
+      const url = new URL(model.glb.src, location.href);
+      const bytes = model.glb.packed ? await fetchPackedGlb(url, request.signal) : undefined;
+      if (!expanded || ticket !== revision) return;
+      const triangles = await viewer.load(url, bytes);
       if (!expanded || ticket !== revision || triangles === undefined) return;
       if (model.measuredTriangles !== undefined && triangles !== model.measuredTriangles) {
         viewer.clear();
@@ -104,9 +119,37 @@ function createModelPreview(name: string, stages: readonly Stage[]) {
       status.textContent = model.image
         ? "この環境では3Dを表示できません。上の撮影画像で確認できます。"
         : "この環境では3Dを表示できません。GLBの保存はできます。";
+    } finally {
+      if (reader === request) reader = undefined;
     }
   }
 
+  download.addEventListener("click", event => {
+    const model = currentModel();
+    if (!model.glb.packed) return;
+    event.preventDefault();
+    if (saving) return;
+    saving = true;
+    downloadStatus.textContent = "GLBを準備中…";
+    void (async () => {
+      try {
+        const data = await fetchPackedGlb(new URL(model.glb.src, location.href));
+        const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: "model/gltf-binary" }));
+        const link = element("a");
+        link.href = url;
+        link.download = model.glb.filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        if (model === currentModel()) downloadStatus.textContent = "GLBの保存を開始しました。";
+      } catch {
+        if (model === currentModel()) downloadStatus.textContent = "GLBを準備できませんでした。もう一度お試しください。";
+      } finally {
+        saving = false;
+      }
+    })();
+  });
   choose.addEventListener("change", () => {
     syncLink();
     if (expanded) void load();
@@ -140,10 +183,10 @@ export function mountWeaponProduction(host: HTMLElement) {
   let closePreview: (() => void) | undefined;
   const closeModel = () => { closePreview?.(); };
 
-  heading.append(intro, element("div", "weapon-production-summary", `新モデル反映 ${integrated} / ${totals}`));
+  heading.append(intro, element("div", "weapon-production-summary", `新3D ${countReadyWeaponProduction()} / ${totals}　組込 ${countWiredWeaponProduction()}　実画面確認 ${integrated}`));
   intro.append(
     element("h1", "", "武器制作台帳"),
-    element("p", "", "既存の武器を作り直すための一覧です。左の画像は現行モデル。新しいデザインと3Dは各武器の進捗欄に表示します。"),
+    element("p", "", "左の画像は現行モデル。実在名の12種は、ゲーム用に形を簡略化した外装です。各武器から旧モデルと見比べられます。"),
   );
   const categoryLabel = element("label", "", "カテゴリ");
   group.append(new Option(`すべて（${totals}種）`, ""));

@@ -4,10 +4,12 @@ import {
   HemisphericLight, DirectionalLight
 } from "@babylonjs/core";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
+import { WeaponViewModels, type WeaponModelPose } from "./WeaponViewModels";
 import { CreatureVisuals } from "./CreatureVisuals";
 import { PioneerResidentVisuals, type ResidentMotion } from "./PioneerResidentVisuals";
 
 import { PioneerBuildingVisuals } from "./PioneerBuildingVisuals";
+import { ValleyWaterMaterial } from "./ValleyWater";
 import { townFallbackShape } from "../world/pioneer-town.js";
 
 type Instance = { m: ArrayLike<number>; c: ArrayLike<number> };
@@ -15,7 +17,7 @@ type Group = Record<string, Instance[]>;
 type Store = Record<string, Batch>;
 type Batch = { mesh: Mesh; matrices: Float32Array; colors: Float32Array; capacity: number };
 type CameraPose = { eye: number[]; target: number[]; fov: number };
-type Environment = { sky: number[]; fog: number; sun: number[]; light: number[] };
+type Environment = { sky: number[]; fog: number; sun: number[]; light: number[]; clock: number; day: number };
 type Options = {
   canvas: HTMLCanvasElement;
   geometry: Record<string, ArrayLike<number>>;
@@ -41,6 +43,7 @@ export class BabylonRenderer {
   private readonly residents: PioneerResidentVisuals;
   private readonly buildings: PioneerBuildingVisuals;
   readonly weaponScene: Scene;
+  private readonly weaponModels: WeaponViewModels;
   private readonly camera: FreeCamera;
   private readonly weaponCamera: FreeCamera;
   private readonly worldMaterial: StandardMaterial;
@@ -48,6 +51,8 @@ export class BabylonRenderer {
   private readonly shadowMaterial: StandardMaterial;
   private readonly sun: DirectionalLight;
   private terrain?: Mesh;
+  private valleyWater?: Mesh;
+  private valleyMaterial?: ValleyWaterMaterial;
 
   constructor(private readonly options: Options) {
     this.engine = new Engine(options.canvas, false, { stencil: true, preserveDrawingBuffer: false }, false);
@@ -62,6 +67,7 @@ export class BabylonRenderer {
       }
     });
     this.weaponScene = this.makeScene();
+    this.weaponModels = new WeaponViewModels(this.weaponScene);
     this.weaponScene.autoClear = false;
     this.weaponScene.autoClearDepthAndStencil = true;
     this.camera = this.makeCamera(this.scene, "world", 0.06, 5200);
@@ -152,6 +158,15 @@ export class BabylonRenderer {
     this.terrain.material = this.worldMaterial;
   }
 
+  setValleyWater(data: ArrayLike<number>): void {
+    this.valleyWater?.dispose();
+    this.valleyWater=undefined;
+    if (!data.length) return;
+    this.valleyMaterial ??= new ValleyWaterMaterial(this.scene);
+    this.valleyWater=this.createMesh("grassland-creek",data,this.scene);
+    this.valleyWater.material=this.valleyMaterial;
+  }
+
   update(group: Group, store: Store, _usage?: number): void {
     const isWeapon = store === this.weapon;
     const scene = isWeapon ? this.weaponScene : this.scene;
@@ -196,6 +211,7 @@ export class BabylonRenderer {
     this.buildings.sync(group);
   }
   setDynamic(group: Group): void { this.update(group, this.dynamic); }
+  setWeaponModel(id: string | null, pose?: WeaponModelPose): boolean { return this.weaponModels.update(id, pose); }
   updateResidents(motions: ResidentMotion[], nearby: boolean): void { this.residents.update(motions, nearby); }
   isResidentReady(id: string): boolean { return this.residents.ready(id); }
   resize(_width: number, _height: number, scale: number): void {
@@ -216,6 +232,7 @@ export class BabylonRenderer {
     this.scene.fogDensity = 0.00048 + e.fog * 0.003;
     this.sun.direction.set(-e.sun[0], -e.sun[1], -e.sun[2]);
     this.pose(this.camera, pose, pose.fov);
+    if(this.valleyWater) this.valleyMaterial?.frame(pose.eye,e.sky,e.sun,e.clock,e.day,this.scene.fogDensity);
     this.scene.render();
     this.pose(this.weaponCamera, pose, 70);
     this.weaponScene.render();
@@ -225,6 +242,7 @@ export class BabylonRenderer {
     this.creatures.dispose();
     this.residents.dispose();
     this.buildings.dispose();
+    this.weaponModels.dispose();
     this.scene.dispose();
     this.weaponScene.dispose();
     this.engine.dispose();

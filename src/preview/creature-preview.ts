@@ -10,6 +10,7 @@ import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import "@babylonjs/loaders/glTF";
+import { creatureLodTransport, packedGameCreatureLods } from "../rendering/creature-lod-transport";
 import { connectWorkspace } from "../workspace/bridge";
 import regionData from "../../data/monster-regions.json";
 
@@ -57,6 +58,7 @@ class Pane {
   shownSpecies?: SpeciesId;
   targetSpecies?: SpeciesId;
   request = 0;
+  private fetchController?: AbortController;
   triangles = 0;
   error = "";
   drag?: { id: number; x: number; y: number };
@@ -109,11 +111,16 @@ class Pane {
     const version = ++this.request, unit = current, spec = species[unit], suffix = ["highpoly",...spec.lods][i];
     if (!suffix) return;
     const file = new URL(spec.stem+"/"+suffix+".glb",i===0||!useGameLods?fileRoot:gameLodRoot);
+    this.fetchController?.abort();
+    const controller = this.fetchController = new AbortController();
     this.clearPose();
     this.status.value = "読み込み中…";
     this.error = "";
     try {
-      const asset = await LoadAssetContainerAsync(file.href, this.scene, { pluginExtension: ".glb" });
+      const packed = useGameLods && (i === 0 || packedGameCreatureLods);
+      const {input,options} = await creatureLodTransport(file,controller.signal,packed);
+      if (version !== this.request) return;
+      const asset = await LoadAssetContainerAsync(input, this.scene, options);
       if (version !== this.request) { asset.dispose(); return; }
       const triangles = asset.meshes.reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0);
       if (triangles !== spec.counts[i] || ![...clips,...spec.extraClips].every(name => asset.animationGroups.some(g => g.name === name && g.targetedAnimations.length === spec.tracks))) {
@@ -131,10 +138,14 @@ class Pane {
       console.error(error);
       this.error = String(error);
       this.status.value = "読込失敗。別モデルを選んでください。";
+    } finally {
+      if (this.fetchController === controller) this.fetchController = undefined;
     }
   }
   clear() {
     this.request++;
+    this.fetchController?.abort();
+    this.fetchController = undefined;
     this.clearPose();
   }
   clearPose() {

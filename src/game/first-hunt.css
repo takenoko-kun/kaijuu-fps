@@ -1,0 +1,9 @@
+#firstHuntGuide { margin-top: .55rem; padding: .5rem 0 0; border-top: 1px solid #8ba19264; line-height: 1.4; }
+#firstHuntGuide[hidden] { display: none; }
+#firstHuntTitle { display: block; font-size: .78rem; color: #ebd39c; overflow-wrap: anywhere; }
+#firstHuntText { display: block; margin-top: .18rem; font-size: .71rem; color: #e2ece6; overflow-wrap: anywhere; }
+@media (max-width:600px) {
+  #firstHuntGuide { margin-top: .32rem; padding-top: .31rem; }
+  #firstHuntTitle { font-size: .72rem; }
+  #firstHuntText { font-size: .68rem; }
+}

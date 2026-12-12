@@ -5,6 +5,7 @@ import {mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {deflateSync} from "node:zlib";
 import {pioneerMonument,townFallbackShape} from "../src/world/pioneer-town.js";
+import {VALLEY_BRIDGE} from "../src/world/grassland-valley.ts";
 import {source,world} from "./read_world_geometry.mjs";
 import {readFileSync} from "node:fs";
 
@@ -84,7 +85,7 @@ for(const region of Z){
     const grain=(hash(i,j,741+region.i)-.5)*.027, tint=.82+.29*range(dir,-.23,1.14)+grain;
     let colors=base.map((b,j)=>b*range(sample.col[j],.35,1.35)*tint);
     if(sample.tile===9||sample.tile===13){
-      const kind=CHANNELS[region.i]?.kind;
+      const kind=region.i===0&&sample.tile===9?"water":CHANNELS[region.i]?.kind;
       if(kind&&fluids[kind])colors=fluids[kind].map(c=>c*(.96+grain*4));
       topMaterial[index]=2;
     }
@@ -157,7 +158,8 @@ for(const region of Z){
   );
   for(const p of points)assert(p.x>=x0&&p.x<x0+CELL&&p.z>=z0&&p.z<z0+CELL,p.label);
   const channel=CHANNELS[region.i];
-  if(channel)points.push({x:channel.x,z:channel.z,kind:"bridge",label:"橋",type:"landmark"});
+  if(region.i===0)points.push({x:VALLEY_BRIDGE.x,z:VALLEY_BRIDGE.z,kind:"bridge",label:"風渡りの石橋",type:"landmark"});
+  else if(channel)points.push({x:channel.x,z:channel.z,kind:"bridge",label:"橋",type:"landmark"});
   const surface=POOLS.find(p=>p.zone===region.i)?.kind??null;
   regions.push({id:region.i,name:region.name,tag:WORLD_DESIGN[region.i].tag,file,x:x0,z:z0,
     minLevel:region.min,maxLevel:region.max,accent:"#"+baseRGB(region.ground).map(i=>i.toString(16).padStart(2,"0")).join(""),
@@ -166,4 +168,4 @@ for(const region of Z){
 }
 writeFileSync(join(dest,"world.png"),png(1090,436,overview));
 writeFileSync(join(dest,"design.json"),JSON.stringify({schema:1,width:W,height:H,cell:CELL,pixels:S,
-  sourceHash:createHash("sha256").update(source).update(plan).digest("hex"),regions}));
+  sourceHash:createHash("sha256").update(source).update(plan).update(readFileSync(new URL("../src/world/grassland-valley.ts",import.meta.url))).digest("hex"),regions}));

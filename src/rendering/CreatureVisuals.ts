@@ -8,6 +8,8 @@ import "@babylonjs/loaders/glTF";
 
 import {showBossParts} from "./BossVisualParts";
 import stems from "../../data/creature-models.json";
+import {creatureLodTransport} from "./creature-lod-transport";
+import {isGrasslandRecovering} from "../game/grassland-colossus";
 
 type Species = keyof typeof stems;
 const speciesBySlot = new Map(Object.entries(stems).map(([id,m])=>[m.zone*3+m.slot,id as Species]));
@@ -17,7 +19,7 @@ export type CreatureView = {
   id: number; zone: number; boss: boolean; index: number; size: number;
   x: number; y: number; z: number; yaw: number; flight: number; speed: number; aggro: boolean;
   phase: number; stage: number; wind: number; windTotal?: number; attackKind?: string; impactTime?: number;
-  impactKind?: string; hitTime?: number; life?: number; parts: Record<string,Part | undefined>;
+  impactKind?: string; hitTime?: number; life?: number; recoveryStart?:number; recoveryUntil?:number; parts: Record<string,Part | undefined>;
 };
 type Cached = { template?: AssetContainer; failedUntil?: number; inflight?: boolean; verified?: boolean };
 type Visible = {
@@ -69,6 +71,12 @@ export function choosePose(e: CreatureView, t: number, dead: boolean, species: S
   if (sinceImpact >= 0 && sinceImpact < .40) {
     return {clip:attackClip(species,e.impactKind),phase:.59+.41*sinceImpact/.4};
   }
+  if(species==="boss" && isGrasslandRecovering(e,t)){
+    // Hold the established braced pose, easing out at the end of the readable counter window.
+    const spent=t-(e.recoveryStart??t),remains=(e.recoveryUntil??t)-t;
+    const phase=spent<.18?.14+.32*clamp01(spent/.18):.46+.51*(1-clamp01(remains/.25));
+    return {clip:"Hit",phase};
+  }
   const sinceHit=t-(e.hitTime??-100);
   if (sinceHit>=0 && sinceHit<.22) return {clip:"Hit",phase:sinceHit/.22};
   const bossFlight = bossFlightPeriods[species];
@@ -97,6 +105,7 @@ export class CreatureVisuals {
   private frame = 0;
   private installs = 0;
   private disposed = false;
+  private readonly fetchController = new AbortController();
 
   constructor(private readonly scene: Scene) {}
   begin(): void { this.frame++; this.installs=0; }
@@ -111,7 +120,10 @@ export class CreatureVisuals {
     const model=stems[species];
     const url=new URL("./creatures/"+model.stem+"/"+model.lods[tier]+".glb",location.href);
     entry.inflight=true;
-    void LoadAssetContainerAsync(url.href,this.scene,{pluginExtension:".glb"}).then(asset=>{
+    void creatureLodTransport(url,this.fetchController.signal).then(({input,options})=>{
+      this.fetchController.signal.throwIfAborted();
+      return LoadAssetContainerAsync(input,this.scene,options);
+    }).then(asset=>{
       if (this.disposed) {asset.dispose();return;}
       const tr=asset.meshes.reduce((n,m)=>n+m.getTotalIndices()/3,0);
       if (tr!==model.counts[tier+1] || ![...baseClips,...model.extraClips].every(name=>asset.animationGroups.some(g=>g.name===name&&g.targetedAnimations.length>=15))) {
@@ -121,6 +133,7 @@ export class CreatureVisuals {
       // Asset-container roots stay outside the scene; only actor instances render.
       entry.template=asset;
     }).catch(error=>{
+      if (this.disposed) return;
       entry.failedUntil=performance.now()+25000;
       console.warn("Creature model unavailable; using procedural fallback.",key,error);
     }).finally(()=>{entry.inflight=false;});
@@ -259,6 +272,7 @@ export class CreatureVisuals {
   }
   dispose(): void {
     this.disposed=true;
+    this.fetchController.abort();
     for(const v of this.actors.values())this.drop(v);
     for(const v of this.templates.values())v.template?.dispose();
     this.actors.clear();this.templates.clear();

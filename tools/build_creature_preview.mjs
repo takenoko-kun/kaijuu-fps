@@ -74,9 +74,11 @@ try {
     (workspace?["highpoly"]:["highpoly",...model.lods]).flatMap(level=>[inputs[id](level),join(root,dist,"preview-models",model.stem,level+".glb")])
   ));
   if (workspace) {
+    runTool(python,"tools/pack_creature_comparison.py", join(root,dist,"preview-models"), join(stage,"exact-uncompressed-comparisons"), join(root,"data","creature-models.json"));
     runTool(python,"tools/pack_runtime_creature.py",...Object.entries(catalogue).flatMap(([id,model])=>
       model.lods.flatMap(level=>[inputs[id](level),join(root,dist,"creatures",model.stem,level+".glb")])
     ));
+    runTool(python,"tools/pack_game_creature_lods.py", join(root,dist,"creatures"), join(stage,"exact-uncompressed-game-lods"), join(root,"data","creature-models.json"));
     run("tools/verify_pioneer_town.mjs");
     run("tools/copy_pioneer_residents.mjs",join(root,"asset_sources","pioneer-residents"),join(root,dist,"pioneer-residents"));
     run("tools/copy_town_buildings.mjs",join(root,"asset_sources","town-buildings"),join(root,dist,"town-buildings"));
